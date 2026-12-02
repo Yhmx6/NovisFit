@@ -1,5 +1,8 @@
 /** 训练事实由用户提交。所有规则只读取传入状态和事件，不读取系统时钟或外部模型。 */
-import { adjustmentReasons, comfortableSet, currentStationSets, hasMixedStationSets, mainExercise, matchesActivity, needsReturnCheck, plannedNextStep, sameStationSetup } from "./sessionRules.ts";
+import { activeSessionBlock, adjustmentReasons, comfortableSet, currentBlockSets, currentStationSets, hasMixedStationSets, mainExercise, matchesActivity, needsReturnCheck, plannedNextStep, sameStationSetup } from "./sessionRules.ts";
+import { buildMultiExerciseBlocks, nextPendingBlockIndex, reorderSessionBlocks, totalBlockMinutes } from "./multiExercise.ts";
+import { dayBlockPlanningContext } from "./dayBlockPlan.ts";
+import { exerciseSessions, type ExerciseSession } from "./blockEvidence.ts";
 import { prepareNextSet } from "./setPreparation.ts";
 import type { SetStability } from "./setTuning.ts";
 import type { ActivityId } from "./knowledge.ts";
@@ -27,6 +30,7 @@ import {
   type CycleReviewCommand,
 } from "./cycleReview.ts";
 import type {
+  ExerciseBlock,
   OnboardingDraft,
   PlannedDay,
   TrainingPlan,
@@ -62,6 +66,7 @@ export interface Station {
   direction?: "resistance" | "assistance" | "unknown";
 }
 export interface SetInput {
+  blockId?: string;
   phase: "warmup" | "trial" | "work";
   reps: number;
   load: number | null;
@@ -83,6 +88,12 @@ export interface LoggedSet extends SetInput {
   station?: Station;
 }
 export interface Session {
+  blocks?: ExerciseBlock[];
+  activeBlockIndex?: number;
+  blockStations?: Record<string, Station>;
+  blockStatuses?: Record<string, "pending" | "completed" | "skipped">;
+  /** 换项后，上一趟留下的组只计入实绩，不再弹出该组的微调提示。 */
+  blockEntrySetId?: string;
   executionVersion?: 3;
   planRulesVersion?: 4;
   returnedAfterHealthCheck?: true;
@@ -187,6 +198,9 @@ export type CoachCommand =
       rulesVersion?: PlanRulesVersion;
     }
   | { type: "start"; sessionId: string; day: string; expectedPlanId?: string; healthReconfirmed?: true }
+  | { type: "updateDayBlocks"; planId: string; day: string; exerciseIds: ActivityId[]; expectedRevision?: string }
+  | { type: "selectSessionBlock"; sessionId: string; blockId: string; reason: "occupied" | "manual"; expectedRevision: string }
+  | { type: "completeSessionBlock" | "skipSessionBlock"; sessionId: string; blockId: string; expectedRevision: string }
   | { type: "confirmExerciseStation"; sessionId: string; station: Station; confirmed: true; expectedRevision: string; switching?: true }
   | { type: "replaceSessionWithWalk"; sessionId: string; confirmed: true; expectedRevision: string }
   | { type: "replacePlannedActivity"; sessionId: string; activityId:ActivityId; confirmed:true; expectedRevision:string }
@@ -235,7 +249,7 @@ export interface Proposal {
   explanation: string;
 }
 export interface NextStep {
-  phase: "station" | "trial" | "work" | "finish" | "stopped";
+  phase: "station" | "trial" | "work" | "block-complete" | "finish" | "stopped";
   title: string;
   message: string;
   targetReps: [number, number] | null;
@@ -331,6 +345,12 @@ export function hasSessionActivity(session: Session): boolean {
     session.status === "stopped"
   );
 }
+function involvedExercise(session: Session, exerciseId: string): boolean {
+  if (exerciseId === "walk" && (session.walkWarmupMinutes ?? 0) > 0) return true;
+  if (!activeSessionBlock(session)) return session.station?.exerciseId === exerciseId;
+  return session.sets.some(row => row.station?.exerciseId === exerciseId) ||
+    ((session.status === "stopped" || session.activityOnly === true) && mainExercise(session) === exerciseId);
+}
 export function stationReadiness(
   state: CoachState,
   exerciseId: string,
@@ -350,8 +370,7 @@ export function stationReadiness(
     .reverse()
     .find(
       (s) =>
-        (s.station?.exerciseId === exerciseId ||
-          (exerciseId === "walk" && (s.walkWarmupMinutes ?? 0) > 0)) &&
+        involvedExercise(s, exerciseId) &&
         s.status !== "active" &&
         hasSessionActivity(s) &&
         (s.endedDay ?? s.day) < day,
@@ -501,25 +520,31 @@ export function effectivePlannedDay(
   state: CoachState,
   day: string,
 ): PlannedDay | null {
-  const scheduled = plannedDayFor(state, day);
+  let scheduled = plannedDayFor(state, day);
   if (!scheduled) return null;
   const status = dayPlan(state, day);
-  return status.canStart
-    ? adaptPlannedDay(scheduled, status.minutes, status.mode !== "normal")
-    : null;
+  if (!status.canStart) return null;
+  if (status.mode === "normal" && scheduled.blocks && scheduled.blocks.length >= 2) {
+    const options = dayBlockPlanningContext(state, day, day);
+    if (!options.allowed || !scheduled.blocks.every(item => options.allowedExerciseIds.includes(item.exerciseId))) {
+      scheduled = { ...scheduled };
+      delete scheduled.blocks;
+    }
+  }
+  return adaptPlannedDay(scheduled, status.minutes, status.mode !== "normal");
 }
 export function walkWarmupTarget(session: Session, state?: CoachState): number {
   const dayBudget = state
     ? dayPlan(state, session.day).minutes
-    : WALK_WARMUP_MINUTES;
+    : session.blocks && session.blocks.length >= 2 ? session.budgetMinutes ?? 0 : WALK_WARMUP_MINUTES;
+  const blockMinutes = session.blocks && session.blocks.length >= 2 ? totalBlockMinutes(session.blocks) : 0;
   return Math.min(
     WALK_WARMUP_MINUTES,
     session.plannedDay
       ? (session.plannedDay.items.find((i) => i.kind === "warmup")?.minutes ??
           0)
       : WALK_WARMUP_MINUTES,
-    session.budgetMinutes ?? dayBudget,
-    dayBudget,
+    Math.max(0, Math.min(session.budgetMinutes ?? dayBudget, dayBudget) - blockMinutes),
   );
 }
 function step(
@@ -626,8 +651,9 @@ export function getNextStep(session: Session, state?: CoachState): NextStep {
   );
 }
 
-function qualifyingLoad(session: Session): number | null {
+function qualifyingLoad(session: ExerciseSession): number | null {
   if (
+    (session.evidenceBlock && session.blockStatuses?.[session.evidenceBlock.id] !== "completed") ||
     session.activityOnly ||
     hasMixedStationSets(session) ||
     session.status !== "finished" ||
@@ -660,7 +686,7 @@ function qualifyingLoad(session: Session): number | null {
       (s) =>
         s.load === load &&
         s.reps >=
-          (session.plannedDay?.items.find((i) => i.kind === "work")
+          (session.evidenceBlock?.reps?.[1] ?? session.plannedDay?.items.find((i) => i.kind === "work")
             ?.reps?.[1] ?? 10),
     )
   )
@@ -672,9 +698,10 @@ export function proposals(
   day: string | null = state.lastDay,
 ): Proposal[] {
   if (day && dayPlan(state, day).mode !== "normal") return [];
-  const byExercise = new Map<string, Session[]>();
-  for (const session of state.sessions) {
-    if (!session.station || session.status === "active") continue;
+  const byExercise = new Map<string, ExerciseSession[]>();
+  for (const session of state.sessions.flatMap(exerciseSessions)) {
+    const exerciseId = session.station?.exerciseId ?? session.evidenceBlock?.exerciseId;
+    if (!exerciseId || session.status === "active") continue;
     const onlyPreparation = !session.sets.some((set) => set.phase === "work");
     const preparationWasComfortable = session.sets.every(comfortableSet);
     // 只熟悉机器的课保留在日志和回访中。出现不适或正式组未达标的课中断进阶依据。
@@ -685,20 +712,20 @@ export function proposals(
       (!session.recovery || session.recovery.feeling === "good")
     )
       continue;
-    const group = byExercise.get(session.station.exerciseId) ?? [];
+    const group = byExercise.get(exerciseId) ?? [];
     group.push(session);
-    byExercise.set(session.station.exerciseId, group);
+    byExercise.set(exerciseId, group);
   }
   const result: Proposal[] = [];
   for (const [exerciseId, sessions] of byExercise) {
     const recent = sessions.slice(-2);
     if (recent.length !== 2) continue;
     const [a, b] = recent;
-    const station = b.station!;
+    const station = b.station;
     const load = qualifyingLoad(b);
     if (
       a.day === b.day ||
-      !sameStationSetup(a.station!, station) ||
+      !a.station || !station || !sameStationSetup(a.station, station) ||
       load === null ||
       qualifyingLoad(a) !== load
     )
@@ -735,6 +762,49 @@ function clearSetPreparation(session: Session): Session {
   const updated = { ...session };
   delete updated.nextSetPreparation;
   return updated;
+}
+
+function enterBlock(session: Session, blocks: ExerciseBlock[], index: number) {
+  const block = blocks[index];
+  session.blocks = blocks;
+  session.activeBlockIndex = index;
+  session.station = session.blockStations?.[block.id] ?? null;
+  session.workGoal = block.workGoal;
+  delete session.nextSetPreparation;
+  const last = currentStationSets(session).at(-1);
+  if (last) session.blockEntrySetId = last.id;
+  else delete session.blockEntrySetId;
+}
+
+/** 缩时或恢复欠佳时，仅保留当前项的轻量剂量。已经做过的项目及其核机记录原样保留。 */
+function shortenBlockSession(session: Session, budget: number, mode: TrainingMode, revision: string): Session {
+  const block = activeSessionBlock(session)!;
+  const blocks = session.blocks!;
+  const adjusted = { ...clearSetPreparation(session), mode, budgetMinutes: budget, revision };
+  if ((session.blockStatuses?.[block.id] ?? "pending") !== "pending") return adjusted;
+  const earlier = blocks.flatMap(item => {
+    if (item.id === block.id) return [];
+    const rows = session.sets.filter(row => row.blockId === item.id);
+    if (!rows.length) return [];
+    return [item.kind === "cardio"
+      ? { ...item, minutes: rows.reduce((minutes, row) => minutes + (row.minutes ?? 0), 0) }
+      : { ...item, requiresTrial: rows.some(row => row.phase === "trial"), workGoal: rows.filter(row => row.phase === "work").length }];
+  });
+  const reserved = earlier.length ? totalBlockMinutes(earlier) + 1 : 0;
+  const available = budget - reserved - (session.walkWarmupMinutes ?? 0);
+  const reduced = block.kind === "cardio"
+    ? { ...block, minutes: Math.max(1, Math.min(block.minutes ?? 1, available - 2, 5)) }
+    : { ...block, workGoal: Math.min(block.workGoal, 1) };
+  const fits = totalBlockMinutes([reduced]) <= available;
+  const statuses = { ...session.blockStatuses };
+  for (const item of blocks) {
+    if ((item.id !== block.id || !fits) && (statuses[item.id] ?? "pending") === "pending")
+      statuses[item.id] = "skipped";
+  }
+  const adjustedBlocks = blocks.map(item => item.id === block.id && fits ? reduced : item);
+  return {
+    ...adjusted, blocks: adjustedBlocks, blockStatuses: statuses, workGoal: fits ? reduced.workGoal : session.workGoal,
+  };
 }
 
 function setInput(cmd: SetInput, station: Station, version?: 3): SetInput {
@@ -858,6 +928,25 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
       check(plan && c.planId===plan.id && c.expectedSiteRevision===(plan.siteRevision??plan.id),
         "现场条件已经在其他页面更新，请重新打开这一课。");
       next.plan=resolvePendingPlanSlots(plan,c.draft,event.localDay,event.id,c.saveOnly??false,c.date);
+      return next;
+    }
+    case "updateDayBlocks": {
+      const plan = state.plan;
+      check(plan && plan.id === c.planId && validDay(c.day), "请重新核对要编排的计划课。");
+      const day = plannedDayFor(state, c.day);
+      check(day && day.blocksRevision === c.expectedRevision, "这节课的编排已变化，请重新打开。");
+      const options = dayBlockPlanningContext(state, c.day, event.localDay);
+      check(options.allowed, options.reason);
+      check(Array.isArray(c.exerciseIds) && c.exerciseIds.every(id => options.allowedExerciseIds.includes(id)),
+        "请选择已确认可用且符合本次安全限制的动作。");
+      const blocks = c.exerciseIds.length ? buildMultiExerciseBlocks(c.exerciseIds, options.budgetMinutes) : [];
+      next.plan = { ...plan, days: plan.days.map(original => {
+        if (original.originalDate !== day.originalDate) return original;
+        const updated = { ...original, blocksRevision: event.id };
+        if (blocks.length) updated.blocks = blocks;
+        else delete updated.blocks;
+        return updated;
+      }) };
       return next;
     }
     case "saveOnboarding":
@@ -1070,6 +1159,8 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
             endedDay: event.localDay,
             revision: event.id,
           };
+        if (activeSessionBlock(s) && plan.mode !== "normal")
+          return shortenBlockSession(s, plan.minutes, plan.mode, event.id);
         const lesson = s.plannedDay
           ? adaptPlannedDay(s.plannedDay, plan.minutes, plan.mode !== "normal")
           : null;
@@ -1148,19 +1239,24 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
           "这节计划课已经结束，可以回看已有记录。",
         );
       }
+      const blocks = lesson?.blocks && lesson.blocks.length >= 2 ? structuredClone(lesson.blocks) : undefined;
       next.sessions = [
         ...state.sessions,
         {
           id: c.sessionId,
           day: c.day,
           status: "active",
-          ...(Number(state.plan?.rulesVersion) >= 3 ? {executionVersion:3 as const, ...(Number(state.plan?.rulesVersion)===4 ? {planRulesVersion:4 as const}:{}), ...(returnCheck ? {returnedAfterHealthCheck:true as const}: {})} : {}),
+          ...(blocks || Number(state.plan?.rulesVersion) >= 3 ? {executionVersion:3 as const, ...(Number(state.plan?.rulesVersion)===4 ? {planRulesVersion:4 as const}:{}), ...(returnCheck ? {returnedAfterHealthCheck:true as const}: {})} : {}),
           station: null,
           sets: [],
           recovery: null,
           mode: plan.mode,
           budgetMinutes: plan.minutes,
-          workGoal: lesson
+          ...(blocks ? {
+            blocks, activeBlockIndex: 0, blockStations: {},
+            blockStatuses: Object.fromEntries(blocks.map(block => [block.id, "pending" as const])),
+          } : {}),
+          workGoal: blocks ? blocks[0].workGoal : lesson
             ? (lesson.items.find((item) => item.kind === "work")?.sets ?? 0)
             : plan.mode === "normal"
               ? 2
@@ -1179,7 +1275,35 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
   const i = state.sessions.findIndex((s) => s.id === c.sessionId);
   check(i >= 0, "找不到这次训练。");
   const s = { ...state.sessions[i] };
-  if(c.type==="replacePlannedActivity") {
+  const block = activeSessionBlock(s);
+  if (c.type === "selectSessionBlock" || c.type === "completeSessionBlock" || c.type === "skipSessionBlock") {
+    check(s.blocks && block && s.status === "active" && !s.stoppedFor, "这堂课当前无法切换动作。");
+    check(s.revision === c.expectedRevision, "这堂课的队列已更新，请核对当前动作。");
+    const phase = plannedNextStep(s).phase;
+    check(phase !== "finish" && phase !== "stopped", "本课应当收尾，请保留已完成的记录。");
+    const today = dayPlan(state, event.localDay);
+    check(today.canStart, today.message);
+    if (c.type === "selectSessionBlock") {
+      check(c.reason === "manual" || c.reason === "occupied", "请选择有效的换序原因。");
+      const target = s.blocks.find(item => item.id === c.blockId);
+      check(target && target.id !== block.id && (s.blockStatuses?.[target.id] ?? "pending") === "pending",
+        "请选择队列中另一项待练动作。");
+      if (c.reason === "occupied") {
+        const nextIndex = nextPendingBlockIndex(s.blocks, s.blockStatuses, s.activeBlockIndex ?? 0);
+        check(s.blocks[nextIndex]?.id === target.id, "下一项已变化，请核对当前队列。");
+      }
+      const blocks = reorderSessionBlocks(s.blocks, block.id, target.id, c.reason);
+      enterBlock(s, blocks, blocks.findIndex(item => item.id === target.id));
+    } else {
+      check(c.blockId === block.id, "当前正在练另一项，请核对后确认。");
+      check(c.type === "skipSessionBlock" || phase === "block-complete", "请先记录本项剂量，也可以跳过或提前收尾。");
+      s.blockStatuses = { ...s.blockStatuses, [block.id]: c.type === "skipSessionBlock" ? "skipped" : "completed" };
+      const nextIndex = nextPendingBlockIndex(s.blocks, s.blockStatuses, s.activeBlockIndex ?? 0);
+      if (nextIndex >= 0) enterBlock(s, s.blocks, nextIndex);
+      else delete s.nextSetPreparation;
+    }
+  } else if(c.type==="replacePlannedActivity") {
+    check(!block, "多动作课请从当前队列选择待练动作。");
     check(s.planRulesVersion===4 && s.status==="active" && c.confirmed===true && c.expectedRevision===s.revision,"这堂课已更新，请重新核对本课候选。");
     check(s.sets.length===0,"已经记录主练组，不能改成另一个动作。");
     const original=mainExercise(s) ?? (s.plannedDay?.items.some(item=>item.kind==="warmup") ? "walk" : null);
@@ -1192,6 +1316,7 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
     s.substitutedFrom??=original;
     s.station=null;
   } else if (c.type === "replaceSessionWithWalk") {
+    check(!block, "多动作课请从当前队列选择待练动作。");
     const original = mainExercise(s);
     check(s.executionVersion === 3 && s.planRulesVersion!==4 && s.plannedDay && s.status === "active" && c.confirmed === true && c.expectedRevision === s.revision, "这堂课已更新，请重新确认替代动作。");
     check(original && original !== "walk" && !s.sets.length, "已经记录的主练不能换成其他动作。");
@@ -1273,8 +1398,10 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
     s.nextSetPreparation = prepareNextSet(s, c, event.at);
   } else if (c.type === "set" || c.type === "correctSet") {
     const existing = s.sets.findIndex((set) => set.id === c.setId);
-    check(s.station && c.setId.trim(), "请先确认器械或徒手动作。");
     const setStation=s.sets[existing]?.station ?? s.station;
+    check(setStation && c.setId.trim(), "请先确认器械或徒手动作。");
+    const blockId = existing >= 0 ? s.sets[existing].blockId : block?.id;
+    check(c.blockId === undefined || c.blockId === blockId, "这组属于另一项动作，请重新核对。");
     if (c.type === "set" && existing >= 0) {
       const previous = s.sets[existing];
       const input = setInput(c, setStation, s.executionVersion);
@@ -1300,6 +1427,10 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
         check(c.pain === s.sets[existing].pain,"更正组数据须保留当时记录的疼痛状态。");
       } else {
         check(dayPlan(state,event.localDay).canStart, "当前身体情况需要先暂停训练。");
+        if (block) {
+          const readiness = stationReadiness(state, block.exerciseId, event.localDay);
+          check(readiness.canUse, readiness.message);
+        }
         const nextStep=plannedNextStep(s);
         check(nextStep.phase === c.phase, "本堂当前的组次或动作已改变，请核对后再记录。");
       }
@@ -1309,7 +1440,7 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
       c.type === "set" &&
       input.phase === "work" &&
       input.pain === "none" &&
-      !timed(s.station)
+      !timed(setStation)
     ) {
       check(getNextStep(s).phase !== "trial", "请先完成可控的试做组。");
     }
@@ -1319,15 +1450,19 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
         ? {stability: s.sets[existing].stability}
         : {}),
       id: c.setId,
+      ...(blockId ? {blockId} : {}),
       at: existing < 0 ? event.at : s.sets[existing].at,
       ...(s.executionVersion === 3 ? {station:{...setStation}} : {}),
     };
-    delete s.nextSetPreparation;
+    if (!block || block.id === blockId) {
+      delete s.nextSetPreparation;
+      if (c.type === "set") delete s.blockEntrySetId;
+    }
     s.sets =
       existing < 0
         ? [...s.sets, row]
         : s.sets.map((v, index) => (index === existing ? row : v));
-    if (s.executionVersion === 3 && s.plannedDay && s.plannedDay.progression?.applied) {
+    if (!block && s.executionVersion === 3 && s.plannedDay && s.plannedDay.progression?.applied) {
       s.plannedDay=s.sets.reduce((lesson,set)=>lessonForActualLoad(lesson,set.load),s.plannedDay);
     }
     if (input.pain !== "none") {
@@ -1345,6 +1480,7 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
     }
     check(s.status === "active", "这次训练已结束。");
     if (c.type === "station" || c.type === "confirmExerciseStation") {
+      if (block) check((s.blockStatuses?.[block.id] ?? "pending") === "pending", "这节课的动作已结束。");
       if(s.executionVersion === 3 || c.type === "confirmExerciseStation") {
         check(s.executionVersion === 3 && c.type === "confirmExerciseStation" && c.confirmed === true && c.expectedRevision === s.revision, "请重新核对本课器械、场地和操作方式。");
         const activityId=mainExercise(s);
@@ -1353,7 +1489,7 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
       validateStation(c.station,s.executionVersion);
       if (s.plannedDay) {
         check(
-          s.plannedDay.items.some(
+          block ? block.exerciseId === c.station.exerciseId : s.plannedDay.items.some(
             (item) =>
               item.exerciseId === c.station.exerciseId &&
               item.kind !== "warmup",
@@ -1368,7 +1504,7 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
       }
       const readiness = stationReadiness(state, c.station.exerciseId, s.executionVersion === 3 ? event.localDay : s.day);
       check(readiness.canUse, readiness.message);
-      if (s.sets.length && (!s.station || !sameStationSetup(s.station,c.station))) {
+      if (currentBlockSets(s).length && (!s.station || !sameStationSetup(s.station,c.station))) {
         check(s.executionVersion === 3 && c.type === "confirmExerciseStation" &&
           c.switching === true && s.station && (plannedNextStep(s).phase === "work" || !currentStationSets(s).length) &&
           (s.station.kind === "machine" || s.station.kind === "freeweight"),
@@ -1378,7 +1514,9 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
         s.sets=s.sets.map(row=>row.station ? row : {...row,station:{...previous}});
       }
       s.station = { ...c.station };
-      if (s.executionVersion === 3 && s.plannedDay) {
+      if (block) {
+        s.blockStations = { ...s.blockStations, [block.id]: s.station };
+      } else if (s.executionVersion === 3 && s.plannedDay) {
         s.plannedDay = lessonForStation(s.plannedDay,s.station);
         s.workGoal = s.plannedDay.items.find(item=>item.kind==="work")?.sets ?? 0;
       }
@@ -1418,6 +1556,7 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
           active.budgetMinutes ?? dayPlan(next, active.day).minutes,
           20,
         );
+        if (activeSessionBlock(active)) return shortenBlockSession(active, budget, "light", event.id);
         const lesson = active.plannedDay
           ? adaptPlannedDay(active.plannedDay, budget, true)
           : null;
@@ -1433,7 +1572,10 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
       if (
         c.feeling === "unwell" ||
         c.day === event.localDay ||
-        active.station?.exerciseId === s.station?.exerciseId
+        (activeSessionBlock(active) || activeSessionBlock(s)
+          ? [...new Set([mainExercise(active), ...active.sets.map(row => row.station?.exerciseId)])]
+            .some(id => !!id && involvedExercise(s, id))
+          : active.station?.exerciseId === s.station?.exerciseId)
       ) {
         return {
           ...clearSetPreparation(active),

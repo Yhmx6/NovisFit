@@ -38,21 +38,34 @@ export function hasMixedStationSets(session: Session): boolean {
   );
 }
 
-/** 换过机器后只看当前连续段，正式组总量仍按整堂计算。 */
+export function activeSessionBlock(session: Session) {
+  return session.blocks && session.blocks.length >= 2
+    ? session.blocks[session.activeBlockIndex ?? 0]
+    : undefined;
+}
+
+export function currentBlockSets(session: Session) {
+  const block = activeSessionBlock(session);
+  return block ? session.sets.filter(row => row.blockId === block.id) : session.sets;
+}
+
+/** 只看同一动作最后连续使用的设备，返回队列中的旧动作时保留其原有记录。 */
 export function currentStationSets(session: Session) {
   const station = session.station;
   if (!station) return [];
-  let start = session.sets.length;
+  const rows = currentBlockSets(session);
+  let start = rows.length;
   while (start > 0) {
-    const source = session.sets[start - 1].station;
+    const source = rows[start - 1].station;
     if (source && !sameStationSetup(source, station)) break;
     start--;
   }
-  return session.sets.slice(start);
+  return rows.slice(start);
 }
 
-/** 一节 V3 课至多一项主练。走道热身与走道主练是两条独立的实绩。 */
 export function mainExercise(session: Session): ActivityId | null {
+  const block = activeSessionBlock(session);
+  if (block) return block.exerciseId;
   const id = session.plannedDay?.items.find(
     (item) => item.kind !== "warmup",
   )?.exerciseId;
@@ -64,12 +77,19 @@ export function plannedNextStep(
   previewHardTuning = false,
 ): NextStep {
   const rows = session.plannedDay?.items ?? [];
-  const timed = rows.find(
+  const block = activeSessionBlock(session);
+  const timed = block
+    ? (block.kind === "cardio" ? { exerciseId: block.exerciseId, minutes: block.minutes ?? null } : undefined)
+    : rows.find(
     (item) => item.kind === "walk" || item.kind === "cardio",
   );
   const onlyWarmup = rows.find((item) => item.kind === "warmup");
-  const trial = rows.find((item) => item.kind === "trial");
-  const work = rows.find((item) => item.kind === "work");
+  const trial = block
+    ? (block.kind === "strength" && block.requiresTrial !== false ? { reps: [1, 5] as [number, number] } : undefined)
+    : rows.find((item) => item.kind === "trial");
+  const work = block
+    ? (block.kind === "strength" ? { reps: block.reps ?? null } : undefined)
+    : rows.find((item) => item.kind === "work");
   const result = (
     phase: NextStep["phase"],
     title: string,
@@ -77,6 +97,12 @@ export function plannedNextStep(
     targetReps: [number, number] | null = null,
     targetMinutes: number | null = null,
   ): NextStep => ({ phase, title, message, targetReps, targetMinutes });
+  if (block) {
+    if (session.status === "stopped")
+      return result("stopped", "训练已停止", "已保留完成的部分，请先休息并及时寻求协助。");
+    if (session.status === "finished" || (session.blockStatuses?.[block.id] ?? "pending") !== "pending")
+      return result("finish", "这节课可以收尾", "按各项实际完成的部分记录。");
+  }
   if (
     !mainExercise(session) &&
     onlyWarmup &&
@@ -99,11 +125,11 @@ export function plannedNextStep(
     );
   if (timed) {
     const cycling = timed.exerciseId === "recumbent-bike";
-    if (session.sets.some((set) => (set.minutes ?? 0) > 0))
+    if (currentBlockSets(session).some((set) => (set.minutes ?? 0) > 0))
       return result(
-        "finish",
+        block ? "block-complete" : "finish",
         cycling ? "骑行实绩已保存" : "步行实绩已保存",
-        "今天可以收尾了。",
+        block ? "本项的实际分钟已经记录。" : "今天可以收尾了。",
       );
     return result(
       "work",
@@ -144,7 +170,7 @@ export function plannedNextStep(
     );
   if (
     work &&
-    session.sets.filter((set) => set.phase === "work").length < session.workGoal
+    currentBlockSets(session).filter((set) => set.phase === "work").length < session.workGoal
   )
     return result(
       "work",
@@ -153,9 +179,9 @@ export function plannedNextStep(
       work.reps,
     );
   return result(
-    "finish",
+    block ? "block-complete" : "finish",
     "本次计划组已记录",
-    "你已经完成这节课安排的练习，今天可以收尾。",
+    block ? "本项安排的组数已完成，可以确认本项。" : "你已经完成这节课安排的练习，今天可以收尾。",
   );
 }
 

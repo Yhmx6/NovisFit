@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import type { Session, SetInput } from "./coach";
 import { feedback, phases, type Run } from "./common";
 import { unitLabel } from "./SessionView";
-import { timedActivityLabel } from "./knowledge";
+import { activities, timedActivityLabel, type ActivityId } from "./knowledge";
 
 export function CorrectSet({ session, run }: { session: Session; run: Run }) {
   const [selectedId, setSelectedId] = useState("");
@@ -99,6 +99,7 @@ export function CorrectSet({ session, run }: { session: Session; run: Run }) {
             {session.sets.map((set, index) => (
               <option key={set.id} value={set.id}>
                 第 {index + 1} 组 · {phases[set.phase]} ·{" "}
+                {set.blockId && set.station && (activities[set.station.exerciseId as ActivityId]?.name ?? set.station.label) + " · "}
                 {set.minutes === undefined
                   ? set.reps + " 次"
                   : set.minutes + " 分钟"}

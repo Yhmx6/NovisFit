@@ -10,6 +10,7 @@ import { scheduleItems } from "./calendarExport.ts";
 import { activities, type ActivityId } from "./knowledge.ts";
 import { plannedDayFor } from "./planning.ts";
 import { shortDate } from "./common.ts";
+import { exerciseSessions } from "./blockEvidence.ts";
 
 type ReviewedSession = Session & { recovery: NonNullable<Session["recovery"]> };
 
@@ -50,9 +51,11 @@ export function recoveryImpact(state: CoachState, day: string) {
     (lesson &&
       (lesson.items.find((item) => item.kind !== "warmup") ?? lesson.items[0])
         ?.exerciseId);
-  const readiness = exercise
-    ? stationReadiness(state, exercise, targetDay)
-    : null;
+  const blocks = active?.blocks ?? (lesson ? lesson.blocks : undefined);
+  const nextExercises = blocks && blocks.length >= 2
+    ? blocks.filter((block) => !active || (active.blockStatuses?.[block.id] ?? "pending") === "pending").map((block) => block.exerciseId)
+    : exercise ? [exercise] : [];
+  const blocked = nextExercises.map((id) => stationReadiness(state, id, targetDay)).find((result) => !result.canUse);
   const notes: string[] = [];
   let title: string;
 
@@ -61,9 +64,9 @@ export function recoveryImpact(state: CoachState, day: string) {
   if (!target.canStart) {
     title = nextDate && nextDate !== day ? next + "暂缓训练" : "今天暂停训练";
     notes.push(target.message);
-  } else if (readiness && !readiness.canUse) {
+  } else if (blocked) {
     title = next + "先核对恢复情况";
-    notes.push(readiness.message);
+    notes.push(blocked.message);
   } else if (mode === "light" || mode === "short") {
     title = nextDate ? next + "按减量安排" : "今天按轻量安排";
     notes.push("如要练习，时间上限为 " + minutes + " 分钟，可以提前收尾。");
@@ -78,10 +81,11 @@ export function recoveryImpact(state: CoachState, day: string) {
   if (nextDate && !lesson && !active && target.canStart)
     notes.push("到场后先核对这节课的器材。");
 
-  const sourceExercise =
-    latest.station?.exerciseId ??
-    (latest.walkWarmupMinutes ? "walk" : undefined);
-  if (sourceExercise && recovery.feeling !== "good") {
+  const sourceExercises = new Set(exerciseSessions(latest).map((s) => s.evidenceBlock?.exerciseId ?? s.station?.exerciseId));
+  if (latest.walkWarmupMinutes && (!latest.station || (latest.blocks?.length ?? 0) >= 2))
+    sourceExercises.add("walk");
+  for (const sourceExercise of sourceExercises) {
+    if (!sourceExercise || recovery.feeling === "good") continue;
     const sourceReady = stationReadiness(state, sourceExercise, targetDay);
     const name =
       activities[sourceExercise as ActivityId]?.name ??

@@ -2,6 +2,8 @@ import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { dayPlan, effectivePlannedDay, type CoachState } from "./coach";
 import { activities, equipmentCatalog, timedActivityLabel } from "./knowledge";
+import { DayBlockEditor, type SaveDayBlocks } from "./DayBlockEditor";
+import { blockDose, totalBlockMinutes } from "./multiExercise";
 import { summarize } from "./trainingScheme";
 import {
   dateAt,
@@ -28,6 +30,7 @@ export interface PlanOverviewProps {
   today?: string;
   state?: CoachState;
   onConfirmEquipment?: (date: string) => void;
+  onSaveBlocks?: SaveDayBlocks;
 }
 
 function dateLabel(date: string) {
@@ -52,12 +55,14 @@ function PlanDate({
   state,
   planId,
   today,
+  onSaveBlocks,
 }: {
   date: string;
   day?: PlannedDay;
   state?: CoachState;
   planId: string;
   today?: string;
+  onSaveBlocks?: SaveDayBlocks;
 }) {
   const adjustment = state && dayPlan(state, date);
   const session = state?.sessions.find(
@@ -66,26 +71,46 @@ function PlanDate({
   const paused = adjustment?.mode === "rest" || adjustment?.mode === "moved";
   // 已开课的记录沿用当堂快照，后来调整的预算只影响未来课程。
   const lesson = session?.plannedDay ?? day;
+  const blockList = session?.blocks ?? lesson?.blocks;
+  const blocks = blockList && blockList.length >= 2 ? blockList : undefined;
   const visibleItems = lesson && (!paused || !!session);
   const minutes = Math.min(
-    lesson?.minutes ?? 0,
+    blocks ? totalBlockMinutes(blocks) : (lesson?.minutes ?? 0),
     session?.budgetMinutes ?? adjustment?.minutes ?? Infinity,
   );
   const recorded =
     session &&
-    [
-      session.walkWarmupMinutes && `步行热身 ${session.walkWarmupMinutes} 分钟`,
-      ...(["trial", "warmup", "work"] as const).flatMap((phase) => {
-        const rows = session.sets.filter((set) => set.phase === phase);
-        if (!rows.length) return [];
-        if (session.station?.kind === "cardio") {
-          return [
-            `${timedActivityLabel(session.station.exerciseId)} ${Number(rows.reduce((sum, set) => sum + (set.minutes ?? 0), 0).toFixed(1))} 分钟`,
-          ];
-        }
-        return [`${phases[phase]} ${rows.length} 组`];
-      }),
-    ]
+    (blocks
+      ? blocks.flatMap((block) => {
+          const rows = session.sets.filter(
+            (set) =>
+              set.blockId === block.id &&
+              (block.kind === "cardio" ? (set.minutes ?? 0) > 0 : set.reps > 0),
+          );
+          if (!rows.length) return [];
+          const amount =
+            block.kind === "cardio"
+              ? Number(
+                  rows.reduce((n, set) => n + (set.minutes ?? 0), 0).toFixed(1),
+                ) + " 分钟"
+              : rows.length + " 组";
+          return [block.title + " " + amount];
+        })
+      : [
+          session.walkWarmupMinutes &&
+            `步行热身 ${session.walkWarmupMinutes} 分钟`,
+          ...(["trial", "warmup", "work"] as const).flatMap((phase) => {
+            const rows = session.sets.filter((set) => set.phase === phase);
+            if (!rows.length) return [];
+            if (session.station?.kind === "cardio") {
+              return [
+                `${timedActivityLabel(session.station.exerciseId)} ${Number(rows.reduce((sum, set) => sum + (set.minutes ?? 0), 0).toFixed(1))} 分钟`,
+              ];
+            }
+            return [`${phases[phase]} ${rows.length} 组`];
+          }),
+        ]
+    )
       .filter(Boolean)
       .join("、");
   return (
@@ -96,7 +121,7 @@ function PlanDate({
             <time dateTime={date}>{dateLabel(date)}</time>
             {today === date && " · 今天"}
           </p>
-          <h4>{lesson?.title ?? "课程已调整"}</h4>
+          <h4>{blocks ? "多动作串行课" : (lesson?.title ?? "课程已调整")}</h4>
         </div>
         <span>
           {session && statusNames[session.status] + " · "}
@@ -125,7 +150,25 @@ function PlanDate({
         </p>
       )}
       {session && visibleItems && <p className="plan-day-note">当堂计划</p>}
-      {visibleItems && (
+      {visibleItems && blocks && (
+        <>
+          <p className="block-plan-chain">
+            {blocks.map((block) => block.title).join(" → ")}
+          </p>
+          <details className="block-plan-dose">
+            <summary>各项训练量</summary>
+            <ol className="plan-items">
+            {blocks.map((block) => (
+              <li key={block.id}>
+                <strong>{block.title}</strong>
+                <small>{blockDose(block)}</small>
+              </li>
+            ))}
+            </ol>
+          </details>
+        </>
+      )}
+      {visibleItems && !blocks && (
         <ol className="plan-items">
           {lesson.items.map((item) => (
             <li key={item.id}>
@@ -154,7 +197,7 @@ function PlanDate({
           ))}
         </ol>
       )}
-      {visibleItems && lesson.progression && (
+      {visibleItems && !blocks && lesson.progression && (
         <p className="plan-day-note">
           {lesson.progression.applied ? "已满足进阶条件。" : ""}
           {lesson.progression.note}
@@ -165,6 +208,16 @@ function PlanDate({
           恢复回访 · {feelings[session.recovery.feeling]}
         </p>
       )}
+      {!session && state && lesson && today && onSaveBlocks && (
+        <DayBlockEditor
+          key={planId + date}
+          state={state}
+          lesson={lesson}
+          date={date}
+          today={today}
+          onSave={onSaveBlocks}
+        />
+      )}
     </article>
   );
 }
@@ -174,6 +227,7 @@ export function PlanOverview({
   today,
   state,
   onConfirmEquipment,
+  onSaveBlocks,
 }: PlanOverviewProps) {
   const single = plan.rulesVersion >= 3 && plan.input.planMode === "single";
   const weeks = Array.from({ length: plan.weeks }, (_, i) => i + 1);
@@ -202,7 +256,7 @@ export function PlanOverview({
   const equipment = [
     ...new Set(
       plan.days.flatMap((day) =>
-        day.items.map(
+        (day.blocks && day.blocks.length >= 2 ? day.blocks : day.items).map(
           (item) =>
             equipmentCatalog[activities[item.exerciseId].equipmentId].name,
         ),
@@ -277,6 +331,7 @@ export function PlanOverview({
         planId={plan.id}
         state={state}
         today={today}
+        onSaveBlocks={onSaveBlocks}
         day={
           (state &&
             (effectivePlannedDay(state, date) ?? plannedDayFor(state, date))) ||
@@ -326,7 +381,7 @@ export function PlanOverview({
           </dd>
         </div>
         <div>
-          <dt>已核对的场地与器材</dt>
+          <dt>{courseMix.sequential ? "课程涉及的场地与器材" : "已核对的场地与器材"}</dt>
           <dd>{equipment}</dd>
         </div>
         {plan.rulesVersion >= 3 && (

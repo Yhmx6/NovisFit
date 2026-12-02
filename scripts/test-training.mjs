@@ -160,6 +160,79 @@ async function log(box, n, load, feel = "合适") {
 async function untilCount(p, count) {
   await expectState(p, (state) => state.sessions.at(-1)?.sets.length === count);
 }
+async function verifyBlockQueue(browser) {
+  const { ctx, p, rowDay, errors } = await prepare(browser, "strength", "seated-row", 320, {
+    minutes: 45,
+  });
+  try {
+    await p.getByRole("button", { name: "计划", exact: true }).click();
+    const lesson = p.locator("article.plan-date").filter({ has: p.locator('time[datetime="' + rowDay + '"]') });
+    await lesson.getByRole("button", { name: /编排多动作/ }).click();
+    await lesson.getByRole("button", { name: "力量 + 有氧 2 项" }).click();
+    await lesson.getByRole("button", { name: "保存动作编排" }).click();
+    const chain = activities["chest-press"].name + " → " + activities["recumbent-bike"].name;
+    await lesson.getByText(chain, { exact: true }).waitFor();
+    await p.getByRole("button", { name: "今日", exact: true }).click();
+    await p.getByText(chain, { exact: true }).waitFor();
+    const box = await begin(p);
+    const queue = box.getByRole("region", { name: "本课动作队列" });
+    await queue.getByText("进行中", { exact: true }).waitFor();
+    const pressName = "串行测试馆 · 推胸 A";
+    await bind(box, pressName, "kg");
+    await log(box, 5, 7.5);
+    await untilCount(p, 1);
+    await box.getByRole("region", { name: "NovisFit 下组微调建议" }).waitFor();
+    await queue.getByRole("button", { name: "这台机器在排队 · 先练下一项" }).click();
+    await box.getByRole("heading", { name: /确认.*单车/ }).waitFor();
+    assert.equal(await box.locator("input[name=location]").inputValue(), "");
+    assert.equal(await box.getByRole("region", { name: "NovisFit 下组微调建议" }).count(), 0);
+    const active = (await getState(p)).sessions.at(-1);
+    const [bike, press] = active.blocks;
+    assert.deepEqual(active.blocks.map((block) => block.exerciseId), ["recumbent-bike", "chest-press"]);
+    assert.equal(active.blocks[active.activeBlockIndex].id, bike.id);
+    assert.equal(active.blockStations[press.id].label, pressName);
+    assert.equal(active.sets[0].blockId, press.id);
+
+    await bind(box, "串行测试馆 · 单车 B");
+    await log(box, 6.5);
+    await untilCount(p, 2);
+    await box.getByRole("button", { name: "完成本项，进入下一项（" + press.title + "）" }).click();
+    await box.getByRole("heading", { name: "记录第 1 组正式练习" }).waitFor();
+    assert.equal(await box.locator("input[name=amount]").inputValue(), "");
+    assert.equal(await box.locator("input[name=load]").inputValue(), "");
+    assert.equal(await box.getByRole("region", { name: "NovisFit 下组微调建议" }).count(), 0);
+    await queue.getByText("已完成", { exact: true }).waitFor();
+    const resumed = (await getState(p)).sessions.at(-1);
+    assert.equal(resumed.station.label, pressName);
+    assert.equal(resumed.blockStatuses[bike.id], "completed");
+    for (let index = 0; index < press.workGoal; index++) {
+      await log(box, 8, 7.5);
+      await untilCount(p, 3 + index);
+    }
+    await box.getByRole("button", { name: "完成最后一项，查看整课实绩" }).click();
+    const summary = box.getByRole("region", { name: "整课实绩" });
+    await summary.getByText(press.title, { exact: true }).waitFor();
+    await summary.getByText(bike.title, { exact: true }).waitFor();
+    assert.match(await summary.innerText(), /有氧 6.5 分钟/);
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await box.getByRole("button", { name: "结束本次训练" }).click();
+    await box.waitFor({ state: "hidden" });
+    await p.reload({ waitUntil: "networkidle" });
+    const finished = (await getState(p)).sessions.at(-1);
+    assert.equal(finished.status, "finished");
+    assert(finished.blocks.every((block) => finished.blockStatuses[block.id] === "completed"));
+    assert(finished.sets.every((row) => row.station.exerciseId === finished.blocks.find((b) => b.id === row.blockId).exerciseId));
+    assert.equal(finished.sets.filter((row) => row.station.exerciseId === "chest-press").length, 1 + press.workGoal);
+    assert.equal(finished.sets.find((row) => row.blockId === bike.id).minutes, 6.5);
+    assert.deepEqual(errors, []);
+    console.log("通过 · 手机计划页编排推胸和单车，已核机和试做后排队换序，单车练完返回原机并收尾。");
+  } catch (e) {
+    console.error("FAIL 多动作队列", errors, (await p.locator("body").innerText()).slice(-1700));
+    throw e;
+  } finally {
+    await ctx.close();
+  }
+}
 async function clickDayFollow(p, feeling) {
   await p
     .getByRole("button", {
@@ -715,6 +788,7 @@ try {
     await verifyGuidedRest(browser);
     await verifyHardSet(browser);
   }
+  if (!process.argv[2] || ["all", "queue"].includes(process.argv[2])) await verifyBlockQueue(browser);
 } finally {
   await browser?.close();
   await server.close();

@@ -41,6 +41,7 @@ import {
 } from "./common";
 import { unitLabel } from "./SessionView";
 import { CorrectSet } from "./CorrectSet";
+import { SessionBlockSummary } from "./SessionBlockQueue";
 import { hasAdjustableLesson, plannedDayFor } from "./planning";
 import { CalendarExport } from "./CalendarExportPanel";
 import { recoveryItem } from "./calendarExport";
@@ -545,6 +546,7 @@ function hasWalkWarmup(session: Session) {
 }
 
 function sessionTitle(session: Session) {
+  if ((session.blocks?.length ?? 0) >= 2) return "多动作串行课";
   if (session.activityOnly && !session.station) return "到馆练习";
   if (hasWalkWarmup(session) && !session.sets.length) return "步行热身";
   if (session.station)
@@ -590,7 +592,7 @@ export function History({
                   {hasWalkWarmup(s) &&
                     ` · 步行热身 ${s.walkWarmupMinutes} 分钟`}
                   {s.activityOnly && " · 有练习未记全"}
-                  {s.station?.kind === "machine" && s.sets.length > 0
+                  {(s.blocks?.length ?? 0) < 2 && s.station?.kind === "machine" && s.sets.length > 0
                     ? ` · 器械 ${s.sets.length} 组`
                     : (s.sets.length > 0 ||
                         (!hasWalkWarmup(s) && !s.activityOnly)) &&
@@ -630,9 +632,10 @@ export function SessionDetails({
     <div className="formstack">
       <p className="lead">
         {shortDate(session.day)} · {statusNames[session.status]} ·{" "}
-        {session.station?.label ??
+        {(session.blocks?.length ?? 0) >= 2 ? "多动作串行课" : session.station?.label ??
           (hasWalkWarmup(session) ? "步行热身" : "尚未选择器械")}
       </p>
+      <SessionBlockSummary session={session} />
       {session.sets.length > 0 || hasWalkWarmup(session) ? (
         <ul className="facts">
           {hasWalkWarmup(session) && (
@@ -649,6 +652,7 @@ export function SessionDetails({
                   {phases[s.phase]}
                   {actual && Number(session.executionVersion) >= 3 && (
                     <small className="set-station">
+                      {s.blockId && (activities[actual.exerciseId as ActivityId]?.name ?? actual.exerciseId) + " · "}
                       {actual.label}
                       {actual.setting ? " · " + actual.setting : ""}
                     </small>

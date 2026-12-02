@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { RestClock, FeelInput } from "./SessionInputs";
 import { PlannedSession } from "./PlannedSession";
+import { exerciseSessions } from "./blockEvidence";
 import {
   ArrowRight,
   Check,
@@ -134,18 +135,19 @@ function LegacySessionView({
   const sameMachine = (a: Session["station"]) =>
     !!a &&
     !!station &&
+    a.exerciseId === station.exerciseId &&
     a.id === station.id &&
     a.setting === station.setting &&
     a.unit === station.unit;
+  const history = state.sessions.flatMap(exerciseSessions);
   const accepted = proposals(state, session.day).find(
     (p) =>
       p.status === "accepted" &&
+      p.exerciseId === station?.exerciseId &&
       p.stationId === station?.id &&
-      sameMachine(
-        state.sessions.find((s) => s.id === p.sessionIds[1])?.station ?? null,
-      ),
+      history.some((s) => s.id === p.sessionIds[1] && sameMachine(s.station)),
   );
-  const previous = [...state.sessions]
+  const previous = [...history]
     .reverse()
     .find((s) => s.id !== session.id && sameMachine(s.station) && s.sets.length)
     ?.sets.at(-1);

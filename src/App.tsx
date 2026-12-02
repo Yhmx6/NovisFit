@@ -58,6 +58,7 @@ import { ScopeCheck, SessionView } from "./SessionView";
 import { PlanWizard } from "./PlanWizard";
 import { CycleOutline } from "./CycleOutline";
 import { PlanOverview } from "./PlanOverview";
+import { blockDose } from "./multiExercise";
 import { ProfileInsights } from "./ProfileInsights";
 import { ProfileDimensionsCard } from "./ProfileDimensionsCard";
 import { GrowthStageCard } from "./GrowthStageCard";
@@ -397,20 +398,26 @@ export default function App() {
   const plan = dayPlan(state, day);
   const scheduled = plannedDayFor(state, day);
   const routine = active?.plannedDay ?? effectivePlannedDay(state, day);
+  const blockList = active?.blocks ?? routine?.blocks;
+  const blocks = blockList && blockList.length >= 2 ? blockList : undefined;
   const hasMachine =
-    routine?.items.some((item) =>
+    (blocks ?? routine?.items)?.some((item) =>
       ["selectorized", "freeweight"].includes(
         activities[item.exerciseId].loading,
       ),
     ) ?? Boolean(active?.station?.kind === "machine");
   const mainActivityId =
-    routine?.items.find(
+    blocks?.[active?.activeBlockIndex ?? 0]?.exerciseId ?? routine?.items.find(
       (i) => i.kind === "work" || i.kind === "walk" || i.kind === "cardio" || i.kind === "trial",
     )?.exerciseId ?? routine?.items[0]?.exerciseId;
   const siteLabel = mainActivityId
     ? activities[mainActivityId].equipment
     : "现场条件已确认";
-  const courseSteps = (routine?.items ?? []).map((item) => ({
+  const courseSteps = blocks ? blocks.map(block => ({
+    icon: block.kind === "cardio" ? Clock3 : Dumbbell,
+    title: block.title,
+    desc: blockDose(block),
+  })) : (routine?.items ?? []).map((item) => ({
     icon:
       activities[item.exerciseId].equipmentId === "walk"
         ? Footprints
@@ -584,7 +591,7 @@ export default function App() {
         status: "计划已调整",
       };
     return {
-      title: scheduled?.title ?? "今天的入门课",
+      title: blocks ? "今天的多动作串行课" : scheduled?.title ?? "今天的入门课",
       action: state.sessions.length ? "开始本次训练" : "开始今天的首课",
       description:
         plan.mode === "normal"
@@ -905,6 +912,9 @@ export default function App() {
                 today={day}
                 state={state}
                 onConfirmEquipment={openEquipment}
+                onSaveBlocks={async (date, exerciseIds, expectedRevision) => !!await run({
+                  type: "updateDayBlocks", day: date, planId: state.plan!.id, exerciseIds, expectedRevision,
+                })}
               />
               <div className="plan-actions">
                 {planExpired && (
@@ -972,7 +982,9 @@ export default function App() {
                     <span className="rundot" /> {hero.status}
                   </div>
                   <h2>{hero.title}</h2>
-                  <p>{hero.description}</p>
+                  <p>{blocks && !last && (active || plan.canStart)
+                    ? blocks.map(block => block.title).join(" → ")
+                    : hero.description}</p>
                   {!offSchedule && !last && (active || plan.canStart) && (
                     <div className="herotags">
                       <span>

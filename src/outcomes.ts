@@ -2,14 +2,15 @@ import { hasSessionActivity, type CoachState, type Session } from "./coach.ts";
 import type { GoalFocus } from "./planning.ts";
 
 export function sessionFacts(session: Session) {
-  const cycling = session.station?.exerciseId === "recumbent-bike";
-  const timed =
-    cycling ||
-    session.station?.exerciseId === "walk" ||
-    session.station?.exerciseId === "treadmill-walk";
-  const timedMinutes = timed
-    ? session.sets.reduce((sum, set) => sum + (set.minutes ?? 0), 0)
-    : 0;
+  let walk = 0, treadmill = 0, cycling = 0;
+  for (const row of session.sets) {
+    const id = (row.station ?? session.station)?.exerciseId;
+    const minutes = row.minutes ?? 0;
+    if (id === "walk") walk += minutes;
+    if (id === "treadmill-walk") treadmill += minutes;
+    if (id === "recumbent-bike") cycling += minutes;
+  }
+  const timedMinutes = walk + treadmill + cycling;
   const warmupMinutes = session.walkWarmupMinutes ?? 0;
   const work = session.sets.filter(
     (set) => set.phase === "work" && set.reps > 0,
@@ -17,17 +18,15 @@ export function sessionFacts(session: Session) {
   const trial = session.sets.filter(
     (set) => set.phase === "trial" && set.reps > 0,
   );
-  const cardioTarget =
-    session.plannedDay?.items
+  const cardioTarget = session.blocks && session.blocks.length >= 2
+    ? session.blocks.reduce((sum, block) => sum + (block.kind === "cardio" ? block.minutes ?? 0 : 0), 0)
+    : session.plannedDay?.items
       .filter((item) => item.kind === "walk" || item.kind === "cardio")
       .reduce((sum, item) => sum + item.minutes, 0) ?? 0;
   return {
-    ground:
-      warmupMinutes +
-      (session.station?.exerciseId === "walk" ? timedMinutes : 0),
-    treadmill:
-      session.station?.exerciseId === "treadmill-walk" ? timedMinutes : 0,
-    cycling: cycling ? timedMinutes : 0,
+    ground: warmupMinutes + walk,
+    treadmill,
+    cycling,
     timedMinutes,
     warmupMinutes,
     cardioTarget,
@@ -44,6 +43,11 @@ export function practiceResult(session: Session) {
   if (!facts.active) return "这次没有记下实际练习。";
   if (session.activityOnly)
     return "你确认练过。这段经历计入到馆天数，未记全的重量和次数不参与进阶。";
+  if (session.blocks && session.blocks.length >= 2) {
+    const completed = session.blocks.filter((block) => session.blockStatuses?.[block.id] === "completed").length;
+    const details = [facts.work.length && facts.work.length + " 组正式力量练习", facts.trial.length && facts.trial.length + " 组试做", facts.timedMinutes && facts.timedMinutes + " 分钟有氧"].filter(Boolean);
+    return "完成 " + completed + " / " + session.blocks.length + " 项计划动作。" + (details.length ? "本课记录了 " + details.join("、") + "。" : "");
+  }
   if (facts.work.length) {
     const target = session.workGoal;
     return (

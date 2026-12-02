@@ -16,7 +16,13 @@ const tips = [
 
 type CompanionSession = Pick<
   Session,
-  "status" | "stoppedFor" | "station" | "workGoal" | "sets"
+  | "status"
+  | "stoppedFor"
+  | "station"
+  | "workGoal"
+  | "sets"
+  | "blocks"
+  | "blockStatuses"
 >;
 
 export function restCompanion(
@@ -58,8 +64,12 @@ export function restCompanion(
     ].join("，") + "。";
   if (session.status === "finished") {
     const early =
-      session.sets.filter((row) => row.phase === "work").length <
-      session.workGoal;
+      session.blocks && session.blocks.length >= 2
+        ? session.blocks.some(
+            (block) => session.blockStatuses?.[block.id] !== "completed",
+          )
+        : session.sets.filter((row) => row.phase === "work").length <
+          session.workGoal;
     const end = early ? "已提前收尾。" : "本课已收尾。";
     if (style === "encouraging")
       return { message: facts + end + "你完成的练习都已记下，好好休息。" };

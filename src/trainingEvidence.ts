@@ -6,6 +6,7 @@ import {
   type Session,
   type Station,
 } from "./coach.ts";
+import { sessionFacts } from "./outcomes.ts";
 
 export interface VisitEvidence {
   sessionId: string;
@@ -44,15 +45,9 @@ export function profileInsights(state: CoachState, day: string) {
   for (const session of sessions) {
     const source = reference(session);
     const station = session.station;
-    const walkingSets =
-      station?.exerciseId === "walk" || station?.exerciseId === "treadmill-walk"
-        ? session.sets.reduce((sum, row) => sum + (row.minutes ?? 0), 0)
-        : 0;
-    const minutes = (session.walkWarmupMinutes ?? 0) + walkingSets;
-    const ride =
-      station?.exerciseId === "recumbent-bike"
-        ? session.sets.reduce((sum, row) => sum + (row.minutes ?? 0), 0)
-        : 0;
+    const facts = sessionFacts(session);
+    const minutes = facts.ground + facts.treadmill;
+    const ride = facts.cycling;
     if (ride > 0) bike.push({ ...source, minutes: Number(ride.toFixed(1)) });
     if (minutes > 0)
       walk.push({ ...source, minutes: Number(minutes.toFixed(1)) });

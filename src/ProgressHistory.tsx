@@ -46,14 +46,14 @@ export function ProgressHistory({
   const recent = sessions.filter((s) => s.day >= weeks[0].from);
   const seen = new Map<string, { names: Set<string>; sets: number }>();
   for (const s of recent) {
-    const id = s.station?.exerciseId;
-    if (!id || !patterns[id]) continue;
-    const count = sessionFacts(s).work.length;
-    if (!count) continue;
-    const group = seen.get(patterns[id]) ?? { names: new Set(), sets: 0 };
-    group.sets += count;
-    group.names.add(activities[id as ActivityId]?.name ?? id);
-    seen.set(patterns[id], group);
+    for (const row of sessionFacts(s).work) {
+      const id = (row.station ?? s.station)?.exerciseId;
+      if (!id || !patterns[id]) continue;
+      const group = seen.get(patterns[id]) ?? { names: new Set(), sets: 0 };
+      group.sets++;
+      group.names.add(activities[id as ActivityId]?.name ?? id);
+      seen.set(patterns[id], group);
+    }
   }
   return (
     <details className="paper trend-history">

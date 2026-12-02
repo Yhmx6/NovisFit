@@ -7,6 +7,7 @@ import type {
 } from "./coach.ts";
 import type { CycleReview } from "./cycleReview.ts";
 import type { ActivityId, EquipmentId } from "./knowledge.ts";
+import { totalBlockMinutes } from "./multiExercise.ts";
 import { checkSelfAssessment, copySelfAssessment, type SelfAssessment } from "./intakePreferences.ts";
 import {
   generateSchemePlan,
@@ -137,7 +138,20 @@ export interface PlanItem {
   restSeconds: number;
   note: string;
 }
+export interface ExerciseBlock {
+  id: string;
+  exerciseId: ActivityId;
+  title: string;
+  kind: "strength" | "cardio";
+  workGoal: number;
+  reps?: [number, number] | null;
+  minutes?: number | null;
+  restSeconds: number;
+  requiresTrial?: boolean;
+}
 export interface PlannedDay {
+  blocks?: ExerciseBlock[];
+  blocksRevision?: string;
   courseType?: "aerobic" | "strength" | "familiarity";
   date: string;
   originalDate: string;
@@ -956,6 +970,14 @@ export function adaptPlannedDay(
 ): PlannedDay | null {
   const budget = Math.min(lesson.budgetMinutes, minutes);
   if (budget < 1) return null;
+  if (lesson.blocks && lesson.blocks.length >= 2) {
+    const estimate = totalBlockMinutes(lesson.blocks);
+    if (!lighter && budget >= estimate)
+      return { ...lesson, minutes: estimate, budgetMinutes: budget };
+    // 时间或恢复状态有变，沿用该课原来的单动作降量规则。
+    const { blocks, ...original } = lesson;
+    lesson = { ...original, minutes: original.items.reduce((n, item) => n + item.minutes, 0) };
+  }
   if (lighter || budget < lesson.minutes)
     lesson = removePlannedProgression(lesson);
   if (!lighter && lesson.minutes <= budget)

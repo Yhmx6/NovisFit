@@ -344,6 +344,15 @@ export function coachAnswer(
         "today",
       );
     case "equipment": {
+      const queue = active?.blocks ?? lesson?.blocks;
+      if (queue && queue.length >= 2) {
+        return result(
+          "按本课顺序核对器材",
+          queue.map((block) => block.title).join(" → ") + "。每一项开练前核对本机设置；遇到排队，可以先练另一项。",
+          active ? "回到这堂训练" : "查看计划与器材",
+          active ? "today" : "plan",
+        );
+      }
       if (input?.wizardVersion === 4 && isSchemeConfirmed(input)) {
         const slots = resolveSchemeEquipment(input).days;
         const slot =
@@ -625,7 +634,7 @@ export function coachAnswer(
         active
           ? "之前的实绩已保存在当前设备，可以从上一步继续。"
           : lesson
-            ? lesson.items.map((i) => i.title).join(" → ")
+            ? (lesson.blocks && lesson.blocks.length >= 2 ? lesson.blocks : lesson.items).map((i) => i.title).join(" → ")
             : "今天没有已经就绪的课程。打开计划查看最近的一堂，或核对尚待确认的器材。",
         "打开训练安排",
         "today",

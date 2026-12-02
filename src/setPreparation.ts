@@ -1,5 +1,5 @@
 import type { CoachCommand, Session } from "./coach.ts";
-import { currentStationSets, plannedNextStep } from "./sessionRules.ts";
+import { activeSessionBlock, currentStationSets, plannedNextStep } from "./sessionRules.ts";
 import { proposeSetTuning } from "./setTuning.ts";
 
 /** 设备、课程和目标都从本课重算。事件只记录针对哪一组做了什么选择。 */
@@ -12,10 +12,11 @@ export function nextSetGuidance(session: Session) {
   )
     return null;
   const last = currentStationSets(session).at(-1);
-  if (!last) return null;
+  if (!last || session.blockEntrySetId === last.id) return null;
   const next = plannedNextStep(session, true);
   if (next.phase !== "work" || !next.targetReps) return null;
   const restSeconds =
+    activeSessionBlock(session)?.restSeconds ??
     session.plannedDay?.items.find((item) => item.kind === last.phase)
       ?.restSeconds ?? 0;
   const allowIncrease =

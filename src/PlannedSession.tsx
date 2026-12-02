@@ -25,7 +25,15 @@ import {
   type Station,
   type Unit,
 } from "./coach";
-import { currentStationSets, mainExercise } from "./sessionRules";
+import {
+  activeSessionBlock,
+  currentBlockSets,
+  currentStationSets,
+  mainExercise,
+} from "./sessionRules";
+import { exerciseSessions } from "./blockEvidence";
+import { blockProgressSummary, nextPendingBlockIndex } from "./multiExercise";
+import { SessionBlockQueue, SessionBlockSummary } from "./SessionBlockQueue";
 import { nextSetGuidance } from "./setPreparation";
 import type { SetStability, SetTuningProposal } from "./setTuning";
 import { restCompanion } from "./restCompanion";
@@ -371,6 +379,9 @@ function ActualSetForm({
   const next = getNextStep(session);
   const timed = card.kind === "time",
     weighted = station.unit !== "none";
+  const workSets = currentBlockSets(session).filter(
+    (set) => set.phase === "work",
+  );
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!feel || pending || (next.phase !== "work" && next.phase !== "trial"))
@@ -399,9 +410,7 @@ function ActualSetForm({
           ? "记录这次" + timedLabel
           : next.phase === "trial"
             ? "记录教学试做"
-            : "记录第 " +
-              (session.sets.filter((s) => s.phase === "work").length + 1) +
-              " 组正式练习"}
+            : "记录第 " + (workSets.length + 1) + " 组正式练习"}
       </h3>
       <p>{next.message}</p>
       {next.targetReps && (
@@ -491,12 +500,29 @@ function ActualSetForm({
   );
 }
 
-export function PlannedSession({
-  session,
-  state,
-  run,
-  done,
-}: SessionViewProps) {
+export function PlannedSession(props: SessionViewProps) {
+  const { session } = props;
+  const block = activeSessionBlock(session);
+  const view =
+    block && blockProgressSummary(session).pending > 0 ? block.id : undefined;
+  const container = useRef<HTMLDivElement>(null);
+  const previous = useRef(view);
+  useLayoutEffect(() => {
+    if (previous.current !== view) {
+      container.current?.querySelector<HTMLElement>("section h3")?.focus();
+      previous.current = view;
+    }
+  }, [view]);
+  return session.blocks && session.blocks.length >= 2 ? (
+    <div ref={container}>
+      <SessionExercise key={view ?? "summary"} {...props} />
+    </div>
+  ) : (
+    <SessionExercise {...props} />
+  );
+}
+
+function SessionExercise({ session, state, run, done }: SessionViewProps) {
   const [pending, setPending] = useState(false);
   const [showStop, setStop] = useState(false);
   const [showReplace, setReplace] = useState(false);
@@ -510,13 +536,25 @@ export function PlannedSession({
     card = id ? activities[id] : null;
   const warmup = walkWarmupTarget(session, state);
   const station = session.station;
+  const blocks =
+    session.blocks && session.blocks.length >= 2 ? session.blocks : undefined;
+  const currentIndex = session.activeBlockIndex ?? 0;
+  const block = blocks?.[currentIndex];
+  const nextIndex = blocks
+    ? nextPendingBlockIndex(blocks, session.blockStatuses ?? {}, currentIndex)
+    : -1;
+  const nextBlock =
+    nextIndex !== currentIndex ? blocks?.[nextIndex] : undefined;
+  const queueDone = !!blocks && blockProgressSummary(session).pending === 0;
   const recentStation =
     [...state.sessions]
       .reverse()
-      .find(
-        (previous) =>
-          previous.day <= session.day && previous.station?.exerciseId === id,
-      )?.station ?? undefined;
+      .filter((previous) => previous.day <= session.day)
+      .flatMap((previous) => [
+        previous.station,
+        ...Object.values(previous.blockStations ?? {}).reverse(),
+      ])
+      .find((recorded) => recorded?.exerciseId === id) ?? undefined;
   const next = getNextStep(session, state);
   const readiness = id ? stationReadiness(state, id, session.day) : null;
   const confirmedProfile = state.plan?.input ?? state.profile;
@@ -599,6 +637,24 @@ export function PlannedSession({
     }
   }
   const end = () => save({ type: "finish", sessionId: session.id });
+  const selectBlock = (blockId: string, reason: "manual" | "occupied") => {
+    void save({
+      type: "selectSessionBlock",
+      sessionId: session.id,
+      blockId,
+      expectedRevision: session.revision,
+      reason,
+    });
+  };
+  const resolveBlock = (type: "completeSessionBlock" | "skipSessionBlock") => {
+    if (block)
+      void save({
+        type,
+        sessionId: session.id,
+        blockId: block.id,
+        expectedRevision: session.revision,
+      });
+  };
   if (showStop)
     return (
       <div className="formstack">
@@ -638,7 +694,7 @@ export function PlannedSession({
       ? "walk"
       : null);
   const choices =
-    session.planRulesVersion === 4 && !session.sets.length
+    !blocks && session.planRulesVersion === 4 && !session.sets.length
       ? sessionEquipmentOptions(state, session).filter(
           (choice) => choice.id !== currentId,
         )
@@ -739,9 +795,33 @@ export function PlannedSession({
         </button>
       </div>
     );
+  if (queueDone)
+    return (
+      <div className="formstack">
+        <SessionBlockSummary session={session} />
+        <button className="primary" disabled={pending} onClick={end}>
+          结束本次训练
+        </button>
+        <button
+          className="dangertext session-stop"
+          onClick={() => setStop(true)}
+        >
+          疼痛或不舒服
+        </button>
+      </div>
+    );
+  const queue = blocks && (
+    <SessionBlockQueue
+      session={session}
+      pending={pending}
+      canSwitch={next.phase !== "finish" && next.phase !== "stopped"}
+      onSelect={selectBlock}
+    />
+  );
   if (switching && id && station)
     return (
       <div className="formstack">
+        {queue}
         <p>
           已记录的组保留原机、原单位。换一台后，先用新的设置试做，正式组仍按本课剩余组数。
         </p>
@@ -782,6 +862,7 @@ export function PlannedSession({
   const warmupAvailable =
     warmup > 0 &&
     !station &&
+    (!blocks || !session.sets.length) &&
     session.walkWarmupMinutes === undefined &&
     stationReadiness(state, "walk", session.day).canUse;
   const lastComparable =
@@ -800,19 +881,22 @@ export function PlannedSession({
   const accepted =
     station &&
     proposals(state, session.day).find((p) => {
-      const previous = state.sessions.find(
-        (s) => s.id === p.sessionIds[1],
-      )?.station;
+      const previous = state.sessions.find((s) => s.id === p.sessionIds[1]);
       return (
         p.status === "accepted" &&
+        p.exerciseId === station.exerciseId &&
+        p.stationId === station.id &&
         previous &&
-        sameStationSetup(previous, station)
+        exerciseSessions(previous).some(
+          (entry) => entry.station && sameStationSetup(entry.station, station),
+        )
       );
     });
   return (
     <div className="formstack">
+      {queue}
       <p className="muted">
-        {session.plannedDay?.title} · 本次时间预算{" "}
+        {blocks ? "多动作串行课" : session.plannedDay?.title} · 本次时间预算{" "}
         {session.budgetMinutes ?? session.plannedDay?.minutes} 分钟
       </p>
       {warmupAvailable && (
@@ -1011,7 +1095,19 @@ export function PlannedSession({
               {next.title}。{next.message}
             </p>
           )}
+          {next.phase === "block-complete" && (
+            <button
+              className="primary"
+              disabled={pending}
+              onClick={() => resolveBlock("completeSessionBlock")}
+            >
+              {nextBlock
+                ? "完成本项，进入下一项（" + nextBlock.title + "）"
+                : "完成最后一项，查看整课实绩"}
+            </button>
+          )}
           {next.phase !== "finish" &&
+            next.phase !== "block-complete" &&
             (station.kind === "machine" ||
               station.kind === "freeweight" ||
               station.exerciseId === "treadmill-walk" ||
@@ -1040,6 +1136,7 @@ export function PlannedSession({
           </button>
         )}
       {session.planRulesVersion !== 4 &&
+        !blocks &&
         id &&
         id !== "walk" &&
         !session.sets.length &&
@@ -1049,12 +1146,21 @@ export function PlannedSession({
             这次不方便做，查看步行替代
           </button>
         )}
+      {block && next.phase !== "finish" && next.phase !== "block-complete" && (
+        <button
+          className="textbtn"
+          disabled={pending}
+          onClick={() => resolveBlock("skipSessionBlock")}
+        >
+          跳过本项
+        </button>
+      )}
       <button
         className={next.phase === "finish" ? "primary" : "secondary"}
         disabled={pending}
         onClick={end}
       >
-        结束本次训练
+        {block ? "今天练到这里，提前收尾" : "结束本次训练"}
       </button>
       {!session.sets.length && (
         <details>

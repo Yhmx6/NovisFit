@@ -41,7 +41,9 @@ export function trainingJournal(state: CoachState) {
           " " +
           lesson.title +
           " · " +
-          lesson.items.map((i) => i.title).join("、"),
+          (lesson.blocks && lesson.blocks.length >= 2
+            ? lesson.blocks.map((block) => block.title).join(" → ")
+            : lesson.items.map((i) => i.title).join("、")),
       );
     lines.push("");
   }
@@ -50,7 +52,7 @@ export function trainingJournal(state: CoachState) {
     lines.push(
       s.day +
         " · " +
-        (s.station?.label ?? "到馆记录") +
+        ((s.blocks?.length ?? 0) >= 2 ? "多动作串行课" : s.station?.label ?? "到馆记录") +
         " · " +
         { active: "进行中", finished: "已结束", stopped: "已停止" }[s.status],
     );
@@ -59,7 +61,8 @@ export function trainingJournal(state: CoachState) {
     for (const set of s.sets) {
       const st = set.station ?? s.station;
       lines.push(
-        (st?.label ?? "") +
+        (set.blockId && st ? (activities[st.exerciseId as ActivityId]?.name ?? st.exerciseId) + " · " : "") +
+          (st?.label ?? "") +
           " " +
           (st?.setting ?? "") +
           " · " +

@@ -4,8 +4,9 @@ import {
   type ActivityId,
   type EquipmentId,
 } from "./knowledge.ts";
-import type { CoachState, Session, Station } from "./coach.ts";
+import type { CoachState, Station } from "./coach.ts";
 import { comfortableSet, hasMixedStationSets, sameStationSetup } from "./sessionRules.ts";
+import { exerciseSessions, type ExerciseSession } from "./blockEvidence.ts";
 import type {
   GoalFocus,
   OnboardingDraft,
@@ -117,6 +118,7 @@ export interface CourseMix {
   aerobic: number;
   strength: number;
   familiarity: number;
+  sequential?: number;
 }
 export function schemeCourseMix(slots: readonly SchemeSlot[]): CourseMix {
   const mix: CourseMix = { aerobic: 0, strength: 0, familiarity: 0 };
@@ -130,7 +132,8 @@ export function schemeCourseMix(slots: readonly SchemeSlot[]): CourseMix {
 export function plannedCourseMix(days: readonly PlannedDay[]): CourseMix {
   const mix: CourseMix = { aerobic: 0, strength: 0, familiarity: 0 };
   for (const day of days) {
-    if (day.courseType) mix[day.courseType]++;
+    if (day.blocks && day.blocks.length >= 2) mix.sequential = (mix.sequential ?? 0) + 1;
+    else if (day.courseType) mix[day.courseType]++;
     else if (day.items.some((i) => i.kind === "work")) mix.strength++;
     else if (day.items.some((i) => i.kind === "walk" || i.kind === "cardio"))
       mix.aerobic++;
@@ -146,7 +149,8 @@ export function courseMixText(mix: CourseMix) {
     mix.strength +
     " 堂 · 熟悉场地 " +
     mix.familiarity +
-    " 堂"
+    " 堂" +
+    (mix.sequential ? " · 多动作串行 " + mix.sequential + " 堂" : "")
   );
 }
 export function validDate(day: string | undefined): boolean {
@@ -808,9 +812,10 @@ export function resolvePendingPlanSlots(
     summary: summarize(input, days.length, pendingSlots),
   };
 }
-function comfortable(session: Session, date: string) {
+function comfortable(session: ExerciseSession, date: string) {
   return (
     session.status === "finished" &&
+    (!session.evidenceBlock || session.blockStatuses?.[session.evidenceBlock.id] === "completed") &&
     !session.activityOnly &&
     !hasMixedStationSets(session) &&
     session.mode === "normal" &&
@@ -869,13 +874,14 @@ export function releasePlannedProgression(
   date: string,
 ): PlannedDay {
   const condition = lesson.progression;
-  if (!condition || condition.applied) return lesson;
+  if (!condition || condition.applied || (lesson.blocks?.length ?? 0) >= 2) return lesson;
   const recent = state.sessions
+    .flatMap(exerciseSessions)
     .filter(
       (s) =>
         s.day < date &&
         (!condition.sinceDay || s.day >= condition.sinceDay) &&
-        s.station?.exerciseId === condition.activity,
+        (s.evidenceBlock?.exerciseId ?? s.station?.exerciseId) === condition.activity,
     )
     .sort((a, b) => a.day.localeCompare(b.day))
     .slice(-2);
