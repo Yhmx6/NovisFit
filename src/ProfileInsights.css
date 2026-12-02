@@ -1,0 +1,91 @@
+.profile-insights {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.insight-section {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.insight-section h2 {
+  margin: 0 0 0.7rem;
+}
+.insight-section h3 {
+  margin: 1.25rem 0 0.4rem;
+  font-size: 1rem;
+}
+.insight-section p {
+  margin: 0.35rem 0;
+}
+.insight-section .insight-caption,
+.insight-section .insight-details p,
+.insight-section .insight-details summary span {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.insight-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.75rem 1.2rem;
+  margin: 0.8rem 0;
+}
+.insight-facts dt {
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+.insight-facts dd {
+  margin: 0.25rem 0 0;
+  line-height: 1.6;
+}
+.insight-details {
+  margin-top: 0.65rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--line);
+}
+.insight-details summary span {
+  margin-left: 0.5rem;
+}
+.insight-visit,
+.insight-links {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.65rem;
+  margin: 0.3rem 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.insight-source {
+  border: 0;
+  background: transparent;
+  color: var(--green);
+  padding: 0.25rem 0;
+  margin-inline-end: 0.25rem;
+  font-size: 0.84rem;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+.insight-review-form {
+  margin-top: 0.8rem;
+}
+.insight-review-form textarea,
+.insight-plan-switch select {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  padding: 0.6rem 0.7rem;
+  font: inherit;
+  color: inherit;
+  background: var(--paper);
+}
+.insight-review-form textarea {
+  resize: vertical;
+}
+.insight-plan-switch {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0.65rem 0;
+}
+.insight-section .insight-goal {
+  margin: 0.5rem 0 0.8rem;
+}

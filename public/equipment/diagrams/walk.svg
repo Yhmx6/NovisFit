@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 224 154" role="img">
+  <title>平坦走道</title>
+  <desc>地面连续，两侧通畅，近处和远处留有可步行的空间。</desc>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <rect width="224" height="154" fill="#f6f8f1"/><ellipse cx="112" cy="136" rx="83" ry="5" fill="#e3e9de" stroke="none" stroke-width="2"/>
+    <path d="M22 130q44-39 75-53t51-41l15 1q-12 26-27 43t-21 50z" fill="#e4ecdc" stroke="#7c9386" stroke-width="2" />
+    <path d="M50 130q40-37 66-54t37-38" fill="none" stroke="#a7bb9d" stroke-width="1.8" stroke-dasharray="5 7"/>
+    <path d="M27 107l31-25m91 24 23-8m-48 21 12-3m-66-42 12-6" fill="none" stroke="#a6b99c" stroke-width="1.7" />
+    <path d="M48 74V53m0 8q-10 2-12-7-4-7 3-11-1-10 9-13 8-4 12 5 10 0 10 10 0 9-9 11-1 8-13 5" fill="#dce9cc" stroke="#7c9386" stroke-width="2" />
+    <path d="M48 74V48m0 9 7-7" fill="none" stroke="#7c9386" stroke-width="2" />
+    <path d="M174 76l8-3m-3 0 4-8" fill="none" stroke="#7c9386" stroke-width="2" />
+  </g>
+</svg>

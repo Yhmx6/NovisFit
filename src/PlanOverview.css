@@ -1,0 +1,134 @@
+.plan-overview {
+  min-width: 0;
+  color: var(--green);
+}
+.plan-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.1rem 1.5rem;
+  margin: 0 0 0.8rem;
+}
+.plan-overview .plan-cycle-note {
+  margin-bottom: 1.1rem;
+  color: var(--mid);
+  font-size: 0.88rem;
+}
+.plan-facts dt,
+.plan-date-kicker,
+.plan-overview .plan-week-heading p {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.plan-facts dd {
+  margin: 0.25rem 0 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.plan-week-heading,
+.plan-date-heading,
+.plan-items li,
+.plan-week-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.plan-week-heading {
+  padding: 1rem 0;
+  border-top: 1px solid var(--line);
+}
+.plan-week-heading h3,
+.plan-extra h3 {
+  font-size: 1.15rem;
+  margin: 0;
+}
+.plan-week-controls {
+  flex-shrink: 0;
+  gap: 0.25rem;
+}
+.plan-week-controls button,
+.plan-overview .plan-week-controls select {
+  display: grid;
+  place-items: center;
+  height: 2.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--paper);
+  color: var(--green);
+}
+.plan-week-controls button {
+  width: 2.5rem;
+  padding: 0;
+}
+.plan-overview .plan-week-controls select {
+  width: auto;
+  padding: 0 0.25rem;
+  font-size: 0.85rem;
+}
+.plan-date {
+  padding: 1rem 0;
+  border-top: 1px solid var(--line);
+}
+.plan-date-heading {
+  align-items: flex-start;
+}
+.plan-date-heading h4 {
+  margin: 0.2rem 0 0.35rem;
+  font-size: 1rem;
+}
+.plan-date-heading > span,
+.plan-items li > span {
+  color: var(--mid);
+  font-size: 0.84rem;
+  line-height: 1.55;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.plan-items {
+  list-style: none;
+  margin: 0.45rem 0 0;
+  padding: 0;
+}
+.plan-items li {
+  align-items: baseline;
+  padding: 0.35rem 0;
+}
+.plan-items strong {
+  font-size: 0.9rem;
+}
+.plan-items small,
+.plan-overview .plan-day-note {
+  display: block;
+  margin: 0.15rem 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.plan-extra {
+  margin-top: 1rem;
+}
+.plan-resolve {
+  margin-top: 0.5rem;
+  padding: 0.45rem 0.75rem;
+  color: var(--mid);
+  font: inherit;
+  font-size: 0.85rem;
+}
+.plan-extra h3 {
+  margin-bottom: 0.75rem;
+}
+@media (max-width: 480px) {
+  .plan-facts {
+    gap: 0.8rem 1rem;
+  }
+  .plan-facts dd {
+    font-size: 0.9rem;
+  }
+  .plan-week-controls button {
+    width: 2rem;
+  }
+  .plan-items li {
+    gap: 0.45rem;
+  }
+}

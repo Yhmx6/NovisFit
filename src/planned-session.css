@@ -1,0 +1,24 @@
+.replacement-options {
+  display: grid;
+  gap: 0.5rem;
+}
+.replacement-option {
+  display: grid;
+  grid-template-columns: auto minmax(4.75rem, 32%) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.5rem;
+  border: 1px solid var(--line, #d7ddd9);
+  border-radius: 8px;
+}
+.replacement-option:has(input:checked) {
+  border-color: var(--accent, #23654e);
+}
+.replacement-option input {
+  width: 1rem;
+}
+.replacement-option small {
+  display: block;
+  margin-top: 0.2rem;
+  line-height: 1.4;
+}

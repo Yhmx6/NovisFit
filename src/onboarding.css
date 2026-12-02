@@ -1,0 +1,354 @@
+.plan-wizard {
+  width: min(100%, 760px);
+}
+.plan-wizard .intake-progress {
+  display: flex;
+  margin: 0 0 24px;
+  padding: 0;
+  gap: 8px;
+  list-style: none;
+}
+.intake-progress li {
+  flex: 1;
+  min-width: 0;
+  border-top: 3px solid var(--line);
+  padding: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.intake-progress li[aria-current="step"] {
+  border-color: var(--green);
+  color: var(--green);
+  font-weight: 700;
+}
+.intake-progress .complete {
+  border-color: #9fac9a;
+}
+@media (max-width: 380px) {
+  .intake-progress li {
+    font-size: 12px;
+  }
+}
+.intake-heading {
+  margin: 0;
+  font-size: clamp(23px, 4.5vw, 30px);
+  line-height: 1.35;
+}
+.intake-heading:focus {
+  outline: none;
+}
+.intake-copy {
+  color: var(--muted);
+}
+.intake-section {
+  display: grid;
+  gap: 19px;
+}
+.intake-section textarea {
+  width: 100%;
+  padding: 10px;
+  resize: vertical;
+  color: inherit;
+  font: inherit;
+  border: 1px solid #c4d0c3;
+  border-radius: 7px;
+  background: #fafbf8;
+}
+.intake-section textarea:focus-visible {
+  outline: 3px solid #5f8c39;
+  outline-offset: 3px;
+}
+.intake-measurements > .intake-grid {
+  margin-top: 12px;
+}
+.intake-optional-fields {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+.plan-wizard .cycle-field-reset {
+  display: block;
+  margin-top: 4px;
+}
+.cycle-goal,
+.cycle-pending {
+  padding: 12px 15px;
+  border-inline-start: 3px solid var(--line);
+  background: #f4f6ef;
+}
+.cycle-goal p {
+  margin-bottom: 8px;
+}
+.cycle-goal-field > .chips {
+  margin-top: 9px;
+}
+.cycle-outline {
+  display: grid;
+  gap: 16px;
+}
+.cycle-outline dl {
+  margin: 0;
+}
+.cycle-outline dl > div {
+  display: grid;
+  grid-template-columns: minmax(6em, 32%) minmax(0, 1fr);
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.cycle-outline dt {
+  color: var(--muted);
+}
+.cycle-outline dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.cycle-week select {
+  max-width: 160px;
+}
+.cycle-week ol {
+  padding: 0;
+  margin: 10px 0 0;
+  list-style: none;
+}
+.cycle-week ol li {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.cycle-week ol p {
+  margin: 3px 0 0;
+}
+.cycle-pending ul {
+  margin: 8px 0 0;
+  padding-inline-start: 20px;
+  font-size: 13px;
+  line-height: 1.75;
+}
+.cycle-pending h3 {
+  font-size: 14px;
+}
+.cycle-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 8px;
+}
+.intake-profile dl {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+}
+.intake-profile dl > div {
+  display: grid;
+  grid-template-columns: minmax(6em, 35%) minmax(0, 1fr);
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.intake-profile dt {
+  color: var(--muted);
+}
+.intake-profile dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.intake-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.intake-section .intake-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.intake-section .intake-grid > * {
+  min-width: 0;
+}
+.intake-optional {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.intake-section .chips button {
+  min-height: 40px;
+}
+.intake-options {
+  display: grid;
+  gap: 8px;
+}
+.intake-options .radiochoice {
+  align-items: baseline;
+}
+.intake-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-top: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.intake-footer .primary {
+  margin-inline-start: auto;
+}
+.intake-save-status {
+  min-height: 1.4em;
+  color: var(--muted);
+  font-size: 12px;
+}
+.plan-wizard .intake-save-failed {
+  color: #873d2e;
+}
+.intake-hint {
+  margin: -8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.intake-disclosure > label,
+.intake-disclosure > div,
+.intake-disclosure > section {
+  margin-top: 12px;
+}
+.intake-disclosure > summary,
+.scheme-calendar > summary,
+.equipment-substitute > summary {
+  min-height: 32px;
+  font-weight: 600;
+}
+.scheme-summary {
+  display: grid;
+  gap: 16px;
+}
+.scheme-goal {
+  overflow-wrap: anywhere;
+}
+.scheme-goal > span,
+.scheme-first > span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.scheme-goal h3 {
+  margin: 3px 0 0;
+  font-size: 22px;
+  color: var(--green);
+}
+.scheme-facts {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  gap: 10px 26px;
+}
+.scheme-facts dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.scheme-statement {
+  display: grid;
+  gap: 2px;
+  margin: 7px 0 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.scheme-statement strong,
+.scheme-share {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.scheme-share {
+  margin-top: 2px;
+}
+.scheme-explanation {
+  margin: 0;
+  padding: 7px 0 7px 12px;
+  border-inline-start: 2px solid #8fa385;
+  color: var(--green);
+}
+.scheme-facts dd {
+  margin: 2px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.scheme-first {
+  padding: 13px 17px;
+  border-inline-start: 3px solid #7a9670;
+  background: #f5f7ef;
+}
+.scheme-first h3 {
+  margin: 4px 0;
+  font-size: 18px;
+}
+.scheme-first p {
+  margin: 6px 0 0;
+}
+.scheme-first strong {
+  margin-inline-end: 0.7em;
+}
+.scheme-calendar label {
+  max-width: 220px;
+  padding-top: 8px;
+}
+.scheme-calendar ol,
+.intake-lesson-preview ol {
+  padding: 0;
+  margin: 10px 0 0;
+  list-style: none;
+}
+.scheme-calendar li,
+.intake-lesson-preview li {
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+}
+.scheme-calendar li > div,
+.intake-lesson-preview li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 14px;
+  justify-content: space-between;
+}
+.scheme-calendar li span,
+.intake-lesson-preview li span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.scheme-calendar li p {
+  margin: 3px 0 0;
+}
+.intake-lesson-preview h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.intake-section .intake-inline {
+  justify-self: start;
+}
+.intake-footer .primary {
+  margin-inline-start: 0;
+}
+@media (max-width: 520px) {
+  .plan-wizard .intake-progress {
+    gap: 5px;
+    margin-bottom: 19px;
+  }
+  .intake-progress li {
+    font-size: 12px;
+  }
+  .intake-section .intake-grid {
+    grid-template-columns: 1fr;
+    gap: 15px;
+  }
+  .intake-section .intake-baseline {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .intake-footer .primary {
+    width: 100%;
+  }
+}

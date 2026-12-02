@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 224 154" role="img">
+  <title>高位下拉机</title>
+  <desc>顶部有长横杆，较低的座位前有压腿滚垫。</desc>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <rect width="224" height="154" fill="#f6f8f1"/><ellipse cx="112" cy="136" rx="83" ry="5" fill="#e3e9de" stroke="none" stroke-width="2"/>
+    <path d="M52 129V36Q52 30 58 30H81L90 35V125L83 130Z" fill="#e2eae2" stroke="#243f38" stroke-width="3" /><path d="M82 32V129" fill="none" stroke="#7c9386" stroke-width="1.6" /><rect x="57" y="37" width="20" height="85" rx="3" fill="#f2f5ef" stroke="#7c9386" stroke-width="1.5"/><path d="M65.76 41V86.44" fill="none" stroke="#7c9386" stroke-width="1.7" /><rect x="59" y="85.44" width="16" height="33.660000000000004" rx="1" fill="#a6bdb0" stroke="#243f38" stroke-width="1.5"/><path d="M60 91.875h14" fill="none" stroke="#7c9386" stroke-width="1.3" /><path d="M60 98.31h14" fill="none" stroke="#7c9386" stroke-width="1.3" /><path d="M60 104.745h14" fill="none" stroke="#7c9386" stroke-width="1.3" /><path d="M60 111.18h14" fill="none" stroke="#7c9386" stroke-width="1.3" /><ellipse cx="66.72" cy="103.25999999999999" rx="2.4" ry="2.4" fill="#d6efa2" stroke="#243f38" stroke-width="1"/>
+    <path d="M40 130l28 6 83-16M80 125l39 7" fill="none" stroke="#243f38" stroke-width="7" /><path d="M40 130l28 6 83-16M80 125l39 7" fill="none" stroke="#e2eae2" stroke-width="3.5" />
+    <path d="M67 37V24q0-5 6-6l68-7 9 4" fill="none" stroke="#243f38" stroke-width="7" /><path d="M67 37V24q0-5 6-6l68-7 9 4" fill="none" stroke="#e2eae2" stroke-width="3.5" />
+    <ellipse cx="144" cy="16" rx="4" ry="4" fill="#f6f8f1" stroke="#243f38" stroke-width="2"/>
+    <path d="M144 20v13" fill="none" stroke="#243f38" stroke-width="2.2" />
+    <path d="M112 48l11-8 21-7 24 3 15 6" fill="none" stroke="#243f38" stroke-width="5" />
+    <path d="M112 48l11-8" fill="none" stroke="#243f38" stroke-width="7" /><path d="M112 48l11-8" fill="none" stroke="#d6efa2" stroke-width="3.5" />
+    <path d="M171 37l12 5" fill="none" stroke="#243f38" stroke-width="7" /><path d="M171 37l12 5" fill="none" stroke="#d6efa2" stroke-width="3.5" />
+    <path d="M119 127v-30l-18-12" fill="none" stroke="#243f38" stroke-width="6" /><path d="M119 127v-30l-18-12" fill="none" stroke="#e2eae2" stroke-width="2.5" />
+    <path d="M109 95l21-8 21 4q3 1 2 5l-23 10-21-5z" fill="#a6bdb0" stroke="#243f38" stroke-width="3" />
+    <path d="M114 123l-1-40 13-4" fill="none" stroke="#243f38" stroke-width="5" /><path d="M114 123l-1-40 13-4" fill="none" stroke="#e2eae2" stroke-width="1.5" />
+    <path d="M113 79q-2-5 3-7l19-5q6-1 8 4t-4 7l-20 5q-5 1-6-4" fill="#d6efa2" stroke="#243f38" stroke-width="3" />
+    <ellipse cx="138" cy="72" rx="5" ry="5" fill="#d6efa2" stroke="#243f38" stroke-width="1.8"/>
+  </g>
+</svg>
