@@ -40,6 +40,23 @@
 .intake-copy {
   color: var(--muted);
 }
+.intake-coach-guide {
+  color: var(--mid);
+  border-inline-start: 2px solid #91aa81;
+  padding-inline-start: 10px;
+}
+.intake-preference-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15em), 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.intake-preference-choices .radiochoice {
+  min-height: 44px;
+}
+.posture-choices {
+  margin-top: 8px;
+}
 .intake-section {
   display: grid;
   gap: 19px;
@@ -178,6 +195,9 @@
 }
 .intake-section .chips button {
   min-height: 40px;
+}
+.intake-section .posture-choices button {
+  min-height: 44px;
 }
 .intake-options {
   display: grid;

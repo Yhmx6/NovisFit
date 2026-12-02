@@ -1,6 +1,7 @@
 /** 训练事实由用户提交。所有规则只读取传入状态和事件，不读取系统时钟或外部模型。 */
 import { adjustmentReasons, currentStationSets, hasMixedStationSets, mainExercise, matchesActivity, needsReturnCheck, plannedNextStep, sameStationSetup } from "./sessionRules.ts";
 import type { ActivityId } from "./knowledge.ts";
+import { checkSelfAssessment, copySelfAssessment, type SelfAssessment } from "./intakePreferences.ts";
 export { needsReturnCheck, sameStationSetup } from "./sessionRules.ts";
 import {
   adaptPlannedDay,
@@ -41,7 +42,7 @@ export type RecoveryFeeling = "good" | "sore" | "pain" | "unwell";
 export type Reason = "time" | "sleep" | "fatigue" | "illness" | "pain";
 export type PreferenceChoice = "today" | "less" | "learn" | "reset";
 export type TrainingMode = "normal" | "short" | "light" | "rest" | "moved";
-export interface Profile {
+export interface Profile extends SelfAssessment {
   name: string;
   goal: string;
   minutes: number;
@@ -854,6 +855,8 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
           Array.isArray(draft.customEquipment),
         "建档草稿格式无效。",
       );
+      const assessmentError = checkSelfAssessment(draft);
+      if (assessmentError) throw new Error(assessmentError);
       check(
         c.expectedDraftRevision === undefined ||
           c.expectedDraftRevision === (state.onboardingRevision ?? null),
@@ -906,6 +909,7 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
       next.onboardingRevision = null;
       const input = confirmed.input;
       next.profile = {
+        ...copySelfAssessment(input),
         name: input.name || "练习者",
         goal: confirmed.rulesVersion >= 3 ? confirmed.goal : input.goal,
         minutes: confirmed.minutes,
@@ -926,7 +930,9 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
       }
       return next;
     }
-    case "profile":
+    case "profile": {
+      const assessmentError = checkSelfAssessment(c);
+      if (assessmentError) throw new Error(assessmentError);
       check(
         c.name.trim() &&
           c.goal.trim() &&
@@ -941,12 +947,15 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
         "请至少选择一个有效训练日。",
       );
       next.profile = {
+        ...state.profile,
+        ...copySelfAssessment(c),
         name: c.name.trim(),
         goal: c.goal.trim(),
         minutes: c.minutes,
         days: [...new Set(c.days)],
       };
       return next;
+    }
     case "preference": {
       check(
         validDay(c.day) &&

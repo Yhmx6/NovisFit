@@ -2,6 +2,13 @@ import type { OnboardingDraft } from "./planning";
 import { weekdays } from "./common";
 import { equipmentCatalog, type EquipmentId } from "./knowledge";
 import { frequencyFit, goalProgress } from "./cycleReview";
+import {
+  bodyStatusLabels,
+  postureConcernLabels,
+  sleepQualityLabels,
+  trainingPreferenceLabels,
+  type PostureConcern,
+} from "./intakePreferences";
 
 export interface IntakeFieldsProps {
   draft: OnboardingDraft;
@@ -80,6 +87,22 @@ function Measure({
 }
 
 export function BodyFields({ draft, change }: IntakeFieldsProps) {
+  const selectedConcerns = draft.postureConcerns ?? [];
+  function toggleConcern(key: PostureConcern) {
+    const remaining = selectedConcerns.filter((value) => value !== key);
+    if (selectedConcerns.includes(key)) change({ postureConcerns: remaining });
+    else if (key === "none" || key === "unsure")
+      change({ postureConcerns: [key] });
+    else
+      change({
+        postureConcerns: [
+          ...remaining.filter(
+            (value) => value !== "none" && value !== "unsure",
+          ),
+          key,
+        ],
+      });
+  }
   return (
     <>
       <div
@@ -217,6 +240,49 @@ export function BodyFields({ draft, change }: IntakeFieldsProps) {
         </label>
       )}
       <details className="intake-disclosure">
+        <summary>体型自评与体态关注点（选填）</summary>
+        <div className="intake-optional-fields">
+          <label>
+            你觉得自己的体型如何？
+            <select
+              value={draft.bodyStatus ?? "unspecified"}
+              onChange={(e) =>
+                change({
+                  bodyStatus: e.target.value as OnboardingDraft["bodyStatus"],
+                })
+              }
+            >
+              {Object.entries(bodyStatusLabels).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <fieldset>
+            <legend>你希望练习时多留意哪些姿势？（可多选）</legend>
+            <div className="chips posture-choices">
+              {(Object.keys(postureConcernLabels) as PostureConcern[]).map(
+                (key) => (
+                  <button
+                    type="button"
+                    key={key}
+                    aria-pressed={selectedConcerns.includes(key)}
+                    className={selectedConcerns.includes(key) ? "selected" : ""}
+                    onClick={() => toggleConcern(key)}
+                  >
+                    {postureConcernLabels[key]}
+                  </button>
+                ),
+              )}
+            </div>
+          </fieldset>
+          <p className="intake-copy">
+            按自己的感受选就好，这些记录用于回看，也会帮助我提醒你留意相应的动作细节。
+          </p>
+        </div>
+      </details>
+      <details className="intake-disclosure">
         <summary>补充称呼、睡眠或训练顾虑（选填）</summary>
         <div className="intake-optional-fields">
           <label>
@@ -228,7 +294,27 @@ export function BodyFields({ draft, change }: IntakeFieldsProps) {
               onChange={(e) => change({ name: e.target.value })}
             />
           </label>
-          <Measure draft={draft} change={change} field="sleepHours" />
+          <div className="intake-grid">
+            <Measure draft={draft} change={change} field="sleepHours" />
+            <label>
+              近期睡眠质量
+              <select
+                value={draft.sleepQuality ?? "unspecified"}
+                onChange={(e) =>
+                  change({
+                    sleepQuality: e.target
+                      .value as OnboardingDraft["sleepQuality"],
+                  })
+                }
+              >
+                {Object.entries(sleepQualityLabels).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
           <label>
             第一次训练有什么顾虑
             <input
@@ -276,6 +362,15 @@ export function ProfileSummary({
     ]);
   if (draft.sex && draft.sex !== "unspecified")
     rows.push(["性别", sexLabels[draft.sex]]);
+  if (draft.bodyStatus && draft.bodyStatus !== "unspecified")
+    rows.push(["体型自评", bodyStatusLabels[draft.bodyStatus]]);
+  if (draft.postureConcerns?.length)
+    rows.push([
+      "体态关注点",
+      draft.postureConcerns.map((key) => postureConcernLabels[key]).join("、"),
+    ]);
+  if (draft.sleepQuality && draft.sleepQuality !== "unspecified")
+    rows.push(["近期睡眠质量", sleepQualityLabels[draft.sleepQuality]]);
   rows.push(
     ["日常活动", dailyActivity[draft.experience]],
     ["器械经验", machineExperience[draft.machineExperience ?? "unspecified"]],
@@ -619,26 +714,40 @@ export function ScheduleFields({ draft, change }: IntakeFieldsProps) {
           </fieldset>
         </>
       )}
+      <fieldset>
+        <legend>偏好的训练形式</legend>
+        <p className="intake-copy">
+          走路、骑车属于有氧，推拉器械属于力量练习。下面是偏好的参考占比，下一步可以看到按你可用时间排出的实际课次。
+        </p>
+        <div className="intake-preference-choices">
+          {(
+            Object.keys(
+              trainingPreferenceLabels,
+            ) as OnboardingDraft["trainingPreference"][]
+          ).map((key) => {
+            const selected =
+              (draft.trainingPreference ?? "unspecified") === key;
+            return (
+              <label
+                key={key}
+                className={selected ? "radiochoice chosen" : "radiochoice"}
+              >
+                <input
+                  type="radio"
+                  name="training-preference"
+                  value={key}
+                  checked={selected}
+                  onChange={() => change({ trainingPreference: key })}
+                />
+                {trainingPreferenceLabels[key]}
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
       <details className="intake-disclosure">
-        <summary>训练偏好和目标日期（选填）</summary>
+        <summary>训练强度和目标日期（选填）</summary>
         <div className="intake-optional-fields">
-          <label>
-            偏好的训练形式
-            <select
-              value={draft.trainingPreference ?? "unspecified"}
-              onChange={(e) =>
-                change({
-                  trainingPreference: e.target
-                    .value as OnboardingDraft["trainingPreference"],
-                })
-              }
-            >
-              <option value="unspecified">按我的目标安排</option>
-              <option value="cardio">有氧为主</option>
-              <option value="strength">力量为主</option>
-              <option value="balanced">有氧和力量兼顾</option>
-            </select>
-          </label>
           <label>
             希望练到什么程度
             <select

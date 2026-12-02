@@ -46,6 +46,7 @@ import { CalendarExport } from "./CalendarExportPanel";
 import { recoveryItem } from "./calendarExport";
 import { SessionOutcome } from "./OutcomesPanel";
 import { EquipmentVisual } from "./EquipmentVisual";
+import { compareEquipmentDifficulty, equipmentCatalog } from "./equipmentCatalog";
 
 export function AdjustForm({
   day,
@@ -329,7 +330,7 @@ export function Library({ open }: { open: (id: ActivityId) => void }) {
       (a.name + a.equipment + a.intro)
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
-  );
+  ).sort(([, a], [, b]) => compareEquipmentDifficulty(a.equipmentId, b.equipmentId));
   return (
     <>
       <div className="filterbar">
@@ -360,7 +361,10 @@ export function Library({ open }: { open: (id: ActivityId) => void }) {
           <article key={id} className="equipment-library-item" aria-label={a.name}>
             <EquipmentVisual id={a.equipmentId} compact />
             <button type="button" className="libraryrow equipment-library-open" onClick={() => open(id)}>
-              <span><strong>{a.name}</strong><small>{a.equipment}</small></span>
+              <span>
+                <strong>{a.name}</strong>
+                <small>{a.equipment} · {equipmentCatalog[a.equipmentId].difficultyLabel}</small>
+              </span>
               <ChevronRight size={19} />
             </button>
           </article>

@@ -14,6 +14,9 @@ export type EquipmentId =
 
 export interface EquipmentCard {
   name: string;
+  difficulty: 1 | 2 | 3;
+  difficultyLabel: string;
+  difficultyNote: string;
   muscles: string;
   setupHint: string;
   recognitionCue: string;
@@ -38,9 +41,28 @@ export const recumbentBikeUrl =
   "https://www.lifefitness.com/en-us/catalog/cardio/bikes-indoor-cycles/activate-series-lifecycle%C2%AE-recumbent-exercise-bike";
 export const pecFlyUrl =
   "https://www.lifefitness.com/en-gb/catalog/strength-training/selectorized/insignia-series-pectoral-fly-rear-deltoid";
+const difficultyLabels = {
+  1: "⭐ 极易上手",
+  2: "⭐⭐ 进阶可控",
+  3: "⭐⭐⭐ 自由动作",
+} as const;
+
+function difficulty(level: EquipmentCard["difficulty"], note: string) {
+  return {
+    difficulty: level,
+    difficultyLabel: difficultyLabels[level],
+    difficultyNote: note,
+  };
+}
+
+export function compareEquipmentDifficulty(a: EquipmentId, b: EquipmentId) {
+  return equipmentCatalog[a].difficulty - equipmentCatalog[b].difficulty;
+}
+
 export const equipmentCatalog: Record<EquipmentId, EquipmentCard> = {
   walk: {
     name: "平坦走道",
+    ...difficulty(1, "只需选平地，步速自己定。"),
     muscles: "轻松步行，练习持续活动",
     setupHint: "只需核对地面和路线",
     recognitionCue: "平整、可安全往返的路面",
@@ -55,6 +77,7 @@ export const equipmentCatalog: Record<EquipmentId, EquipmentCard> = {
   },
   treadmill: {
     name: "跑步机",
+    ...difficulty(2, "跑带会动，须会调速急停。"),
     muscles: "步行耐力",
     setupHint: "需会调速度、按停及使用急停装置",
     recognitionCue: "连续跑带、两侧踏边和控制台",
@@ -71,6 +94,7 @@ export const equipmentCatalog: Record<EquipmentId, EquipmentCard> = {
   },
   "chest-press": {
     name: "配重式坐姿推胸机",
+    ...difficulty(1, "靠背支撑，沿固定轨道前推。"),
     muscles: "胸肌、上臂后侧",
     setupHint: "调座椅和配重插销",
     recognitionCue: "靠背两侧有向前推的握把",
@@ -87,6 +111,7 @@ export const equipmentCatalog: Record<EquipmentId, EquipmentCard> = {
   },
   "seated-row": {
     name: "配重式坐姿划船机",
+    ...difficulty(1, "坐稳后沿握把轨道向后拉。"),
     muscles: "背部和屈肘肌群",
     setupHint: "调座椅、胸垫和配重",
     recognitionCue: "坐垫前方有一对能拉回的握把",
@@ -103,6 +128,7 @@ export const equipmentCatalog: Record<EquipmentId, EquipmentCard> = {
   },
   "leg-press": {
     name: "插销配重坐姿腿举机",
+    ...difficulty(1, "背靠座椅，沿踏板轨道蹬出。"),
     muscles: "臀部、大腿前侧",
     setupHint: "核对起始位置和插销",
     recognitionCue: "靠背前方有可踩双脚的宽踏板",
@@ -119,6 +145,7 @@ export const equipmentCatalog: Record<EquipmentId, EquipmentCard> = {
   },
   chair: {
     name: "稳固的椅子",
+    ...difficulty(1, "椅面帮你找到坐回的位置。"),
     muscles: "臀腿及日常起身能力",
     setupHint: "只需合适高度和无滚轮稳固座椅",
     recognitionCue: "四脚着地、没有滑轮",
@@ -134,6 +161,7 @@ export const equipmentCatalog: Record<EquipmentId, EquipmentCard> = {
   },
   wall: {
     name: "稳固墙面",
+    ...difficulty(1, "双手撑墙，站近就能省力。"),
     muscles: "胸部、上臂后侧",
     setupHint: "以站墙距离调轻重",
     recognitionCue: "可平放双手的牢固墙面",
@@ -147,6 +175,7 @@ export const equipmentCatalog: Record<EquipmentId, EquipmentCard> = {
   },
   dumbbells: {
     name: "哑铃",
+    ...difficulty(3, "双手持铃，动作轨迹自己控制。"),
     muscles: "本课用于上臂屈肘",
     setupHint: "核对单只重量，需自行控制轨迹",
     recognitionCue: "单手短柄的两端有配重",
@@ -163,6 +192,7 @@ export const equipmentCatalog: Record<EquipmentId, EquipmentCard> = {
   },
   "recumbent-bike": {
     name: "卧式固定单车",
+    ...difficulty(1, "有靠背，坐稳后轻踩即可。"),
     muscles: "坐姿骑行耐力",
     setupHint: "调座椅前后与阻力，需会停机",
     recognitionCue: "低位靠背座椅，踏板在身前",
@@ -179,6 +209,7 @@ export const equipmentCatalog: Record<EquipmentId, EquipmentCard> = {
   },
   "pec-fly": {
     name: "配重式坐姿夹胸机",
+    ...difficulty(2, "须选对模式并调好力臂起点。"),
     muscles: "胸肌",
     setupHint: "核对夹胸模式、座高和起始角度",
     recognitionCue: "坐垫两侧有向中间合拢的力臂",
@@ -195,6 +226,7 @@ export const equipmentCatalog: Record<EquipmentId, EquipmentCard> = {
   },
   "lat-pulldown": {
     name: "配重式高位下拉机",
+    ...difficulty(2, "须调好腿垫，稳稳取放拉杆。"),
     muscles: "背阔肌和屈肘肌群",
     setupHint: "须调压腿垫，确认上方握把与插销",
     recognitionCue: "头顶上方有握把，坐垫处有压腿垫",
@@ -211,6 +243,7 @@ export const equipmentCatalog: Record<EquipmentId, EquipmentCard> = {
   },
   "leg-extension": {
     name: "配重式坐姿腿屈伸机",
+    ...difficulty(2, "须对齐膝部转轴并调好滚垫。"),
     muscles: "大腿前侧（股四头肌）",
     setupHint: "须对齐膝部转轴，调小腿滚垫位置",
     recognitionCue: "坐椅前方有横向小腿滚垫",

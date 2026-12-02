@@ -11,9 +11,11 @@ import { openPhoto, sealPhoto, stripPhotoMetadata } from "./privatePhotos";
 export function PhotoJournal({
   day,
   generation,
+  initiallyOpen = false,
 }: {
   day: string;
   generation: number;
+  initiallyOpen?: boolean;
 }) {
   const [rows, setRows] = useState<PrivatePhoto[]>([]),
     [pass, setPass] = useState(""),
@@ -24,6 +26,38 @@ export function PhotoJournal({
   const [file, setFile] = useState<File | null>(null),
     [deleting, setDeleting] = useState(""),
     [picture, setPicture] = useState<{ id: string; url: string } | null>(null);
+  const [crop, setCrop] = useState(0);
+  const [preview, setPreview] = useState<{
+    file: File;
+    crop: number;
+    bytes: ArrayBuffer;
+    url: string;
+  } | null>(null);
+  const currentPreview =
+    preview?.file === file && preview?.crop === crop ? preview : null;
+  useEffect(() => {
+    let live = true;
+    let url: string | undefined;
+    setPreview(null);
+    if (file) {
+      stripPhotoMetadata(file, crop)
+        .then((bytes) => {
+          if (!live) return;
+          url = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
+          setPreview({ file, crop, bytes, url });
+        })
+        .catch((error) => {
+          if (live)
+            setMessage(
+              error instanceof Error ? error.message : "无法读取照片。",
+            );
+        });
+    }
+    return () => {
+      live = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [file, crop]);
   useEffect(() => {
     let live = true;
     let latest = 0;
@@ -72,6 +106,7 @@ export function PhotoJournal({
   return (
     <details
       className="paper photo-journal"
+      open={initiallyOpen}
       onToggle={(e) => {
         if (!e.currentTarget.open) {
           setPicture(null);
@@ -84,7 +119,7 @@ export function PhotoJournal({
         <Camera size={19} /> 照片日记 <small>选填 · {rows.length} 张</small>
       </summary>
       <p>
-        可用同一光线和角度记录外观变化。建议先裁去脸部。图片在此设备移除元数据、用口令加密后保存，仅供本人回看。
+        可以用同一光线和角度记录正面、侧面全身照。选图后可以裁去脸部，预览中的画面会在本机移除元数据、用口令加密保存。
       </p>
       <label>
         照片口令
@@ -102,10 +137,10 @@ export function PhotoJournal({
         className="photo-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!file) return;
+          if (!currentPreview) return;
           void perform(async () => {
             const photo = await sealPhoto(
-              await stripPhotoMetadata(file),
+              currentPreview.bytes,
               pass,
               date,
               view,
@@ -143,12 +178,39 @@ export function PhotoJournal({
           aria-label="选择进度照"
           type="file"
           accept="image/jpeg,image/png,image/webp"
-          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+          disabled={busy}
+          onChange={(e) => {
+            setFile(e.target.files?.[0] ?? null);
+            setCrop(0);
+            setMessage("");
+          }}
         />
-        {file && <small>{file.name}</small>}
+        {file && (
+          <>
+            <label>
+              裁去照片顶部（{crop}%）
+              <input
+                aria-label="裁去照片顶部的比例"
+                type="range"
+                min="0"
+                max="90"
+                step="1"
+                value={crop}
+                disabled={busy}
+                onChange={(e) => setCrop(Number(e.target.value))}
+              />
+            </label>
+            {currentPreview && (
+              <figure>
+                <img src={currentPreview.url} alt="加密保存前的照片预览" />
+                <figcaption>请核对想保留的范围，再加密保存。</figcaption>
+              </figure>
+            )}
+          </>
+        )}
         <button
           className="secondary"
-          disabled={busy || !file || pass.length < 8}
+          disabled={busy || !currentPreview || pass.length < 8}
         >
           <Lock size={15} /> 加密保存
         </button>

@@ -3,12 +3,10 @@ import { Check } from "lucide-react";
 import { shortDate } from "./common";
 import { activities, equipmentCatalog, type ActivityId } from "./knowledge";
 import { EquipmentVisual } from "./EquipmentVisual";
+import { PrescriptionPreview, type PreviewProps } from "./PrescriptionPreview";
 import { SiteVerification } from "./SiteVerification";
 import type { IntakeFieldsProps } from "./IntakeFields";
-import type { resolveSchemeEquipment } from "./planning";
-
-type Slot = ReturnType<typeof resolveSchemeEquipment>["days"][number];
-type Candidate = Slot["candidates"][number];
+import type { CourseCandidate } from "./equipmentPlan";
 
 function CompareRow({
   candidate,
@@ -16,7 +14,7 @@ function CompareRow({
   preferred,
   select,
 }: {
-  candidate: Candidate;
+  candidate: CourseCandidate;
   selected: boolean;
   preferred: boolean;
   select: () => void;
@@ -30,7 +28,13 @@ function CompareRow({
       className={"machine-compare-row" + (selected ? " selected" : "")}
       aria-label={equipment.name}
     >
-      <EquipmentVisual id={id} compact />
+      <div className="machine-illustration">
+        <EquipmentVisual id={id} compact />
+        <div className="machine-difficulty" id={description + "-difficulty"}>
+          <b>{equipment.difficultyLabel}</b>
+          <span>{equipment.difficultyNote}</span>
+        </div>
+      </div>
       <button
         type="button"
         className="machine-pick"
@@ -40,6 +44,7 @@ function CompareRow({
         aria-describedby={[
           preferred ? description + "-rank" : "",
           description + "-target",
+          description + "-difficulty",
           description + "-clue",
           description + "-why",
         ]
@@ -78,7 +83,8 @@ export function MachineChoices({
   draft,
   change,
   slot,
-}: IntakeFieldsProps & { slot: Slot }) {
+  confirmedLesson,
+}: IntakeFieldsProps & PreviewProps) {
   const [compare, setCompare] = useState(false);
   const selectionHeading = useRef<HTMLHeadingElement>(null);
   const listHeading = useRef<HTMLHeadingElement>(null);
@@ -186,17 +192,24 @@ export function MachineChoices({
               <p>
                 机器不合适时，可只改这堂课。先选练习，再核对它需要的现场条件。
               </p>
-              {fallback.map((candidate) => (
-                <button
-                  key={candidate.id}
-                  type="button"
-                  className="fallback-pick"
-                  onClick={() => choose(candidate.id)}
-                >
-                  <strong>仅本堂改为{activities[candidate.id].name}</strong>
-                  <span>{candidate.reason}</span>
-                </button>
-              ))}
+              {fallback.map((candidate) => {
+                const card =
+                  equipmentCatalog[activities[candidate.id].equipmentId];
+                return (
+                  <button
+                    key={candidate.id}
+                    type="button"
+                    className="fallback-pick"
+                    onClick={() => choose(candidate.id)}
+                  >
+                    <strong>仅本堂改为{activities[candidate.id].name}</strong>
+                    <span className="fallback-difficulty">
+                      {card.difficultyLabel} · {card.difficultyNote}
+                    </span>
+                    <span>{candidate.reason}</span>
+                  </button>
+                );
+              })}
             </details>
           )}
         </>
@@ -249,13 +262,20 @@ export function MachineChoices({
           {currentCandidate && !currentCandidate.timeFits ? (
             <p>{slot.reason}</p>
           ) : (
-            <SiteVerification
-              key={selected}
-              draft={draft}
-              change={change}
-              id={activity.equipmentId}
-              date={slot.date}
-            />
+            <>
+              <PrescriptionPreview
+                draft={draft}
+                slot={slot}
+                confirmedLesson={confirmedLesson}
+              />
+              <SiteVerification
+                key={selected}
+                draft={draft}
+                change={change}
+                id={activity.equipmentId}
+                date={slot.date}
+              />
+            </>
           )}
         </>
       )}

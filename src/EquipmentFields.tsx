@@ -2,19 +2,19 @@ import { useState } from "react";
 import { shortDate } from "./common";
 import { activities, equipmentCatalog, type ActivityId } from "./knowledge";
 import { EquipmentVisual } from "./EquipmentVisual";
-import { resolveSchemeEquipment } from "./planning";
+import { compareEquipmentDifficulty } from "./equipmentCatalog";
+import { PrescriptionPreview, type PreviewProps } from "./PrescriptionPreview";
 import type { IntakeFieldsProps } from "./IntakeFields";
 import { SiteVerification } from "./SiteVerification";
 import { MachineChoices } from "./MachineChoices";
 import "./equipment-fields.css";
 
-type Slot = ReturnType<typeof resolveSchemeEquipment>["days"][number];
-
 function ConfirmResource({
   draft,
   change,
   slot,
-}: IntakeFieldsProps & { slot: Slot }) {
+  confirmedLesson,
+}: IntakeFieldsProps & PreviewProps) {
   const [alternative, setAlternative] = useState<ActivityId | "">("");
   const chosenAlternative = draft.sessionAlternatives?.[slot.date];
   const selected =
@@ -26,11 +26,18 @@ function ConfirmResource({
   const card = equipmentCatalog[id];
   const picture = id !== "walk" && (card.diagram || card.image);
   const status = draft.siteReadiness?.[id];
-  const alternatives = slot.alternatives.filter(
-    (value) =>
-      value !== selected &&
-      (slot.timeFits || activities[value].kind === "time"),
-  );
+  const alternatives = slot.alternatives
+    .filter(
+      (value) =>
+        value !== selected &&
+        (slot.timeFits || activities[value].kind === "time"),
+    )
+    .sort((a, b) =>
+      compareEquipmentDifficulty(
+        activities[a].equipmentId,
+        activities[b].equipmentId,
+      ),
+    );
   function choose(value: ActivityId | null) {
     const sessionAlternatives = { ...draft.sessionAlternatives };
     if (value) sessionAlternatives[slot.date] = value;
@@ -84,6 +91,11 @@ function ConfirmResource({
               )}
             </div>
           </section>
+          <PrescriptionPreview
+            draft={draft}
+            slot={slot}
+            confirmedLesson={confirmedLesson}
+          />
           <SiteVerification draft={draft} change={change} id={id} />
         </>
       )}
@@ -108,11 +120,23 @@ function ConfirmResource({
                 <option value="">请选择</option>
                 {alternatives.map((item) => (
                   <option key={item} value={item}>
-                    {activities[item].name}
+                    {activities[item].name} ·{" "}
+                    {
+                      equipmentCatalog[activities[item].equipmentId]
+                        .difficultyLabel
+                    }
                   </option>
                 ))}
               </select>
             </label>
+            {alternative && (
+              <p>
+                {
+                  equipmentCatalog[activities[alternative].equipmentId]
+                    .difficultyNote
+                }
+              </p>
+            )}
             {alternative === "dumbbell-curl" && slot.focus === "pull" && (
               <p>这一次会改练手臂屈肘，原定的划船练习留到以后再做。</p>
             )}
@@ -138,31 +162,8 @@ function ConfirmResource({
   );
 }
 
-export function EquipmentFields({
-  draft,
-  change,
-  targetDate,
-}: IntakeFieldsProps & { targetDate?: string }) {
-  const rows = resolveSchemeEquipment(draft).days;
-  const slot = targetDate
-    ? rows.find((row) => row.date === targetDate)
-    : rows[0];
-  if (!slot) return <p className="intake-copy">这一天没有待核对的课程。</p>;
-  if (draft.wizardVersion === 4)
-    return (
-      <MachineChoices
-        key={slot.date}
-        draft={draft}
-        change={change}
-        slot={slot}
-      />
-    );
-  return (
-    <ConfirmResource
-      key={slot.date}
-      draft={draft}
-      change={change}
-      slot={slot}
-    />
-  );
+export function EquipmentFields(props: IntakeFieldsProps & PreviewProps) {
+  const Fields =
+    props.draft.wizardVersion === 4 ? MachineChoices : ConfirmResource;
+  return <Fields key={props.slot.date} {...props} />;
 }

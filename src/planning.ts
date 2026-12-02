@@ -7,6 +7,7 @@ import type {
 } from "./coach.ts";
 import type { CycleReview } from "./cycleReview.ts";
 import type { ActivityId, EquipmentId } from "./knowledge.ts";
+import { checkSelfAssessment, copySelfAssessment, type SelfAssessment } from "./intakePreferences.ts";
 import {
   generateSchemePlan,
   releasePlannedProgression,
@@ -65,7 +66,7 @@ export type SiteReadiness =
   | "needs-help"
   | "unavailable"
   | "unknown";
-export interface OnboardingDraft {
+export interface OnboardingDraft extends SelfAssessment {
   step: OnboardingStep;
   /** 没有此标记的草稿沿用先目标、后器械的旧步骤编号。 */
   wizardVersion?: 2 | 3 | 4;
@@ -184,6 +185,7 @@ export function createOnboardingDraft(
     planMode: "cycle",
     intensityPreference: "gentle",
     name: profile?.name ?? "",
+    ...(profile && copySelfAssessment(profile)),
     adult: null,
     sex: "unspecified",
     age: null,
@@ -452,6 +454,8 @@ export function checkOnboardingStep(
   draft: OnboardingDraft,
   step: OnboardingStep,
 ): string | null {
+  const assessmentError = checkSelfAssessment(draft);
+  if (assessmentError) return assessmentError;
   if (draft.wizardVersion !== 3 && draft.wizardVersion !== 4)
     return checkStepV2(draft, step);
   if (step === 1) return checkStepV2(draft, 1);

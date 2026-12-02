@@ -183,6 +183,13 @@ async function everyday(b) {
     );
     try {
       const d = await begin(p);
+      if (id === "chest-press") {
+        await d.getByRole("button", { name: "本馆 · 1 号机", exact: true }).click();
+        await d.getByRole("button", { name: "座椅 2 档", exact: true }).click();
+        assert.equal(await d.locator("input[name=location]").inputValue(), "本馆 · 1 号机");
+        assert.equal(await d.locator("input[name=setting]").inputValue(), "座椅 2 档");
+        assert(await d.getByRole("button", { name: "确认并查看动作" }).isDisabled());
+      }
       const visibleImage = d.locator("img:visible").first();
       const natural = await visibleImage.evaluate(async (img) => {
         await img.decode();

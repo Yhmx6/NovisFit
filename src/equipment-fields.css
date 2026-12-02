@@ -215,6 +215,22 @@
 .machine-compare-row.selected {
   border-color: #73916b;
 }
+.machine-illustration {
+  min-width: 0;
+  background: #f0f2ed;
+}
+.machine-difficulty {
+  display: grid;
+  gap: 3px;
+  padding: 6px 9px;
+  color: var(--mid);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.machine-difficulty b,
+.fallback-pick .fallback-difficulty {
+  color: var(--green);
+}
 .machine-thumbnail {
   position: relative;
   display: block;
@@ -348,7 +364,42 @@
 .date-machine-choices h3:focus {
   outline: none;
 }
+.equipment-prescription {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #f6f8f2;
+}
+.equipment-prescription h4 {
+  margin: 0;
+  color: var(--green);
+  font-size: 16px;
+}
+.equipment-prescription p {
+  margin: 5px 0 0;
+  color: var(--mid);
+}
+.equipment-prescription dl {
+  margin: 12px 0 0;
+}
+.equipment-prescription dt {
+  margin-top: 12px;
+  font-weight: 650;
+}
+.equipment-prescription dd {
+  margin: 3px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.equipment-prescription ul {
+  margin: 0;
+  padding-inline-start: 1.25em;
+}
 @media (max-width: 520px) {
+  .machine-difficulty {
+    padding: 4px;
+    gap: 1px;
+  }
   .machine-compare {
     grid-template-columns: 1fr;
     gap: 6px;

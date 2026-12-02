@@ -22,3 +22,28 @@
   margin-top: 0.2rem;
   line-height: 1.4;
 }
+.station-field {
+  display: grid;
+  gap: 6px;
+}
+.station-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.station-shortcuts button {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--green);
+  overflow-wrap: anywhere;
+}
+.station-shortcuts button:hover {
+  background: #edf2e8;
+}
+.station-field small {
+  color: var(--muted);
+}

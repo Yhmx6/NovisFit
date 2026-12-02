@@ -102,6 +102,35 @@ async function fillBody(p, health = "ready", opt = {}) {
   await p
     .getByRole("combobox", { name: "是否有活动限制或专业建议", exact: true })
     .selectOption(health === "ready" ? "none" : "yes");
+  if (opt.dimensions) {
+    await p.getByText("体型自评与体态关注点（选填）", { exact: true }).click();
+    const body = p.getByLabel("你觉得自己的体型如何？");
+    await body.selectOption("overweight");
+    const posture = p.getByRole("group", { name: /你希望练习时多留意/ });
+    const shoulder = button(posture, "肩膀容易向前扣");
+    const knee = button(posture, "屈膝时膝盖容易向内靠");
+    const none = button(posture, "暂无关注点");
+    const unsure = button(posture, "还不确定");
+    await shoulder.click();
+    await knee.click();
+    assert.equal(await posture.locator('[aria-pressed="true"]').count(), 2);
+    await none.click();
+    assert.equal(await posture.locator('[aria-pressed="true"]').count(), 1);
+    await unsure.click();
+    assert.equal(await none.getAttribute("aria-pressed"), "false");
+    await shoulder.click();
+    assert.equal(await unsure.getAttribute("aria-pressed"), "false");
+    await p.getByText("补充称呼、睡眠或训练顾虑（选填）", { exact: true }).click();
+    await p.getByLabel("近期睡眠质量").selectOption("fair");
+    await p.getByText("正面 / 侧面全身照记录（选填）", { exact: true }).click();
+    await button(p, "打开照片日记").click();
+    const diary = p.getByRole("dialog", { name: "记录正面或侧面全身照" });
+    assert(await diary.getByLabel("选择进度照").isVisible());
+    await button(diary, "关闭").click();
+    assert.equal(await body.inputValue(), "overweight");
+    assert.equal(await shoulder.getAttribute("aria-pressed"), "true");
+    assert.equal(await p.getByLabel("近期睡眠质量").inputValue(), "fair");
+  }
   if (opt.report) {
     await p
       .getByText("从已有体测报告补充数据（选填）", { exact: true })
@@ -132,8 +161,8 @@ async function schedule(
   await button(p, goal).click();
   if (statement) await p.getByLabel("我的训练目标").fill(statement);
   if (preference) {
-    await p.getByText("训练偏好和目标日期（选填）", { exact: true }).click();
-    await p.getByLabel("偏好的训练形式").selectOption(preference);
+    await p.getByRole("group", { name: "偏好的训练形式" })
+      .locator(`input[type="radio"][value="${preference}"]`).check();
   }
   await p.getByLabel("先安排多久").selectOption(single ? "single" : "cycle");
   await p.getByLabel("这次最多有多少时间（分钟）").fill(String(minutes));
@@ -185,7 +214,11 @@ async function checkMobileComparison(page) {
     await cards.first().getByText("建议先看", { exact: true }).isVisible(),
   );
   assert.equal(await cards.locator('[aria-pressed="true"]').count(), 0);
+  assert.deepEqual(await cards.locator(".machine-difficulty b").allInnerTexts(), [
+    "⭐ 极易上手", "⭐⭐ 进阶可控",
+  ]);
   for (const card of await cards.all()) {
+    assert((await card.locator(".machine-difficulty span").innerText()).trim());
     assert((await card.locator(".machine-target").innerText()).trim());
     assert((await card.locator(".machine-purpose").innerText()).trim());
     assert((await card.locator(".machine-compare-clue").innerText()).trim());
@@ -204,7 +237,7 @@ async function verifyPlanAndEquipment() {
   const p = await fresh();
   await heading(p, "先了解你的身体状况");
   await capture(p, "intake-baseline-375.png");
-  await fillBody(p, "ready", { report: true });
+  await fillBody(p, "ready", { report: true, dimensions: true });
   await schedule(p, { single: false });
   await heading(p, "到馆后，核对第一堂课");
   assert.equal(await p.locator(".machine-compare-row").count(), 2);
@@ -240,6 +273,9 @@ async function verifyPlanAndEquipment() {
   await p.goto(base + "/#intake");
   await heading(p, "到馆后，核对第一堂课");
   await button(p, "本堂选择配重式坐姿夹胸机").click();
+  const prescription = p.getByRole("region", { name: "本堂执行处方预览" });
+  assert.match(await prescription.innerText(), /坐姿器械夹胸试做 · 1 组 · 每组 1–5 次/);
+  assert.equal(await button(p, "确认并查看第一堂课").count(), 0);
   await p.getByLabel("还没到馆，稍后确认").check();
   await p.reload();
   await heading(p, "到馆后，核对第一堂课");
@@ -289,6 +325,9 @@ async function verifyPlanAndEquipment() {
   });
   assert.equal(confirm.draft.weightKg, 69);
   assert.equal(confirm.draft.waistCm, 80);
+  assert.equal(confirm.draft.bodyStatus, "overweight");
+  assert.deepEqual(confirm.draft.postureConcerns, ["rounded-shoulders"]);
+  assert.equal(confirm.draft.sleepQuality, "fair");
   console.log(
     "通过 · 手机首屏并排或相邻对比两台器械、未经核对不放行、选择/恢复/撤回及跨设备切换",
   );

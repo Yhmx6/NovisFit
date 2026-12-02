@@ -59,6 +59,7 @@ import { PlanWizard } from "./PlanWizard";
 import { CycleOutline } from "./CycleOutline";
 import { PlanOverview } from "./PlanOverview";
 import { ProfileInsights } from "./ProfileInsights";
+import { ProfileDimensionsCard } from "./ProfileDimensionsCard";
 import { MeasurementsPanel } from "./MeasurementsPanel";
 import { AssessmentPanel } from "./AssessmentPanel";
 import {
@@ -848,6 +849,7 @@ export default function App() {
                 </>
               ) : (
                 <>
+                  <ProfileDimensionsCard state={state} day={day} />
                   <AssessmentPanel state={state} day={day} />
                   <WeekOutcome state={state} day={day} />
                   <ProgressHistory state={state} day={day} />

@@ -1,6 +1,12 @@
 import { dayPlan, type CoachState } from "./coach.ts";
 import { equipmentCatalog, type EquipmentId } from "./equipmentCatalog.ts";
 import { activities } from "./knowledge.ts";
+import {
+  bodyStatusLabels,
+  postureConcernLabels,
+  sleepQualityLabels,
+  trainingPreferenceLabels,
+} from "./intakePreferences.ts";
 import type { Measurement } from "./measurements.ts";
 import type { OnboardingDraft } from "./planning.ts";
 import { profileInsights } from "./trainingEvidence.ts";
@@ -322,19 +328,28 @@ const equipment: ReadField = (d) => {
     : recorded(list.join("、"));
 };
 const schedule: ReadField = (d) => {
-  if (d.planMode === "single")
-    return d.startDate && d.minutes
-      ? recorded("一次体验 · " + d.startDate + " · " + d.minutes + " 分钟")
-      : pending("单次体验日期或时长待填写");
-  if (!d.startDate && !d.frequency && !d.days?.length && d.minutes == null)
-    return missing;
-  const weekdays = ["日", "一", "二", "三", "四", "五", "六"];
   const slots = {
     morning: "上午",
     afternoon: "下午",
     evening: "晚上",
     flexible: "时段灵活",
   };
+  if (d.planMode === "single")
+    return d.startDate && d.minutes
+      ? recorded(
+          [
+            "一次体验",
+            d.startDate,
+            d.timeSlot && slots[d.timeSlot],
+            d.minutes + " 分钟",
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        )
+      : pending("单次体验日期或时长待填写");
+  if (!d.startDate && !d.frequency && !d.days?.length && d.minutes == null)
+    return missing;
+  const weekdays = ["日", "一", "二", "三", "四", "五", "六"];
   const parts = [
     d.startDate && d.startDate + " 起",
     d.weeks && d.weeks + " 周",
@@ -375,6 +390,15 @@ const limits: ReadField = (d) =>
         : d.limitationsStatus === "unsure"
           ? pending("本人尚不确定")
           : missing;
+const posture: ReadField = (d) => {
+  if (!d.postureConcerns?.length) return missing;
+  const concerns = [...new Set(d.postureConcerns)];
+  if (concerns.some((value) => !Object.hasOwn(postureConcernLabels, value)))
+    return pending("关注点待核对");
+  return recorded(
+    concerns.map((value) => postureConcernLabels[value]).join("、"),
+  );
+};
 const preferredSession: ReadField = (d) => {
   const style = options(d.trainingPreference, {
     strength: "力量为主",
@@ -411,6 +435,9 @@ export function assessProfile(
         days: state.profile.days,
         frequency: state.profile.days.length,
         minutes: state.profile.minutes,
+        bodyStatus: state.profile.bodyStatus,
+        postureConcerns: state.profile.postureConcerns,
+        sleepQuality: state.profile.sleepQuality,
       }
     : undefined;
   const primary: Intake | undefined = plan?.input ?? candidate ?? legacy;
@@ -620,7 +647,25 @@ export function assessProfile(
           bmi,
           bodyLog("waistCm").item,
           bodyLog("bodyFatPct").item,
+          field(
+            "bodyStatus",
+            "体型自评",
+            (d) => options(d.bodyStatus, bodyStatusLabels),
+            "保留你对自己体型的描述，训练安排依据活动条件和已完成的练习。",
+          ),
+          field(
+            "postureConcerns",
+            "体态关注点",
+            posture,
+            "你希望在动作中留意的部位和姿势。",
+          ),
           sleep,
+          field(
+            "sleepQuality",
+            "近期睡眠质量",
+            (d) => options(d.sleepQuality, sleepQualityLabels),
+            "结合自报时长，回看近期休息感受。",
+          ),
         ],
       },
       {
@@ -666,6 +711,15 @@ export function assessProfile(
             "训练形式与首课偏好",
             preferredSession,
             "训练形式影响本周期的课型。选择首课先走时，需要现场有可用的平地走道。",
+          ),
+          field(
+            "preferenceMix",
+            "有氧 / 力量参考占比",
+            (d) =>
+              d.trainingPreference === "unspecified"
+                ? pending(trainingPreferenceLabels.unspecified)
+                : options(d.trainingPreference, trainingPreferenceLabels),
+            "这是本人偏好的参考比例，已落实的课次分布可在计划中查看。",
           ),
           field(
             "goal",

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { CoachState } from "./coach";
-import { shortDate, uniqueId, type Run } from "./common";
+import { uniqueId, type Run } from "./common";
 import { BodyFields, ScheduleFields } from "./IntakeFields";
 import { EquipmentFields } from "./EquipmentFields";
 import { SchemeSummary } from "./SchemeSummary";
 import { ReportImport } from "./ReportImport";
+import { Modal } from "./Modal";
+import { PhotoJournal } from "./PhotoJournal";
 import type { ConfirmedReport } from "./reportFields";
 import {
   buildTrainingScheme,
@@ -18,11 +20,17 @@ import {
   type OnboardingDraft,
   type TrainingPlan,
 } from "./planning";
-import { loadCoach } from "./storage";
+import { coachGeneration, loadCoach } from "./storage";
 import "./onboarding.css";
 
 export { ProfileSummary } from "./IntakeFields";
 const steps = ["个人情况", "目标时间", "确认方案", "到馆核对"];
+const stepGuidance = {
+  1: "我是你的 NovisFit 私教。先聊聊你平时怎么活动、今天感觉怎样，手边没有的数据可以以后补。",
+  2: "这段时间你最想做成什么？选个目标，再告诉我哪几天有空，我来安排一周怎么练。",
+  3: "一起看看你的目标和时间能排出哪些课。可以回上一步调整，合适再确认。",
+  4: "我们一起认认器材，选好就能看到这堂课怎么练。",
+};
 type SaveStatus = "idle" | "saving" | "saved" | "failed" | "conflict";
 
 interface WizardProps {
@@ -57,6 +65,7 @@ export function PlanWizard({
     targetPlan || state.onboarding ? "saved" : "idle",
   );
   const [busy, setBusy] = useState(false);
+  const [showPhotos, setShowPhotos] = useState(false);
   const lockedAction = useRef(false);
   const latest = useRef(draft);
   const saved = useRef(targetPlan ? draft : state.onboarding);
@@ -380,6 +389,11 @@ export function PlanWizard({
         <h2 tabIndex={-1} ref={heading} className="intake-heading">
           {title}
         </h2>
+        <p className="intake-coach-guide">
+          {draft.step === 4 && safety.length
+            ? "我们先把身体情况核对清楚。你可以保存方案，等准备好再到馆。"
+            : stepGuidance[draft.step]}
+        </p>
         <fieldset className="intake-section" disabled={locked}>
           <legend className="intake-sr-only">{steps[draft.step - 1]}</legend>
           {draft.step === 1 && (
@@ -392,14 +406,25 @@ export function PlanWizard({
                 </p>
                 <ReportImport today={today} apply={applyReport} />
               </details>
+              <details className="intake-disclosure">
+                <summary>正面 / 侧面全身照记录（选填）</summary>
+                <p className="intake-copy">
+                  想留个起点的话，可以选正面或侧面全身照，在本机裁去脸部，再用口令加密保存。今天可以跳过，随时到「画像
+                  → 照片日记」补充。
+                </p>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => setShowPhotos(true)}
+                >
+                  打开照片日记
+                </button>
+              </details>
             </>
           )}
           {draft.step === 2 && <ScheduleFields draft={draft} change={change} />}
           {draft.step === 3 && (
             <>
-              <p className="intake-copy">
-                先确认目标、时间和训练内容。到馆后，再按所选方案核对器材。
-              </p>
               <SchemeSummary draft={draft} today={today} />
               {expired && (
                 <p className="cycle-pending">
@@ -423,7 +448,8 @@ export function PlanWizard({
                 <EquipmentFields
                   draft={draft}
                   change={change}
-                  targetDate={slot.date}
+                  slot={slot}
+                  confirmedLesson={preview}
                 />
               )}
               {!pendingSlotStillExists && (
@@ -470,32 +496,6 @@ export function PlanWizard({
                     </button>
                   )}
                 </div>
-              )}
-              {preview && (
-                <section className="intake-lesson-preview">
-                  <h3>{shortDate(preview.date)} · 这堂课怎么练</h3>
-                  <p>
-                    预计约 {preview.minutes} 分钟，可用时间上限{" "}
-                    {preview.budgetMinutes} 分钟。
-                  </p>
-                  <ol>
-                    {preview.items.map((item) => (
-                      <li key={item.id}>
-                        <strong>{item.title}</strong>
-                        <span>
-                          {item.reps
-                            ? item.sets +
-                              " 组 · 每组 " +
-                              item.reps[0] +
-                              "–" +
-                              item.reps[1] +
-                              " 次"
-                            : item.minutes + " 分钟"}
-                        </span>
-                      </li>
-                    ))}
-                  </ol>
-                </section>
               )}
               <details className="intake-disclosure">
                 <summary>查看已确认的方案</summary>
@@ -572,6 +572,15 @@ export function PlanWizard({
               : ""}
         </span>
       </form>
+      {showPhotos && (
+        <Modal title="记录正面或侧面全身照" close={() => setShowPhotos(false)}>
+          <PhotoJournal
+            day={today}
+            generation={coachGeneration(state)}
+            initiallyOpen
+          />
+        </Modal>
+      )}
     </section>
   );
 }

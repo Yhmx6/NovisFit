@@ -209,6 +209,11 @@ try {
   await page.getByLabel("有些酸，活动正常").check();
   await page.getByRole("button", { name: "保存回访" }).click();
   await nav.getByRole("button", { name: "画像", exact: true }).click();
+  const dimensions = page.getByRole("region", { name: "NovisFit 三维画像" });
+  await dimensions.getByRole("heading", { name: "五维能力图谱" }).waitFor();
+  const cardioAxis = dimensions.getByRole("listitem").filter({ hasText: "有氧耐力" });
+  assert.match(await cardioAxis.innerText(), /1 天.*15 分钟/);
+  assert.equal(await dimensions.getByText("待建立基线", { exact: true }).count(), 4);
   await page.getByRole("button", { name: "训练记录", exact: true }).click();
   const practice = page.getByRole("button", { name: /步行热身.*11月30日/ });
   await practice.waitFor();
@@ -300,7 +305,24 @@ try {
   checked("实际中文图片通过随包离线 OCR 提取体重");
   await page.getByText("照片日记", { exact: false }).first().click();
   await page.getByLabel("照片口令").fill("exercise-qa-123");
-  await page.getByLabel("选择进度照").setInputFiles(photo);
+  const bands = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 120;
+    canvas.height = 200;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "red";
+    ctx.fillRect(0, 0, 120, 50);
+    ctx.fillStyle = "blue";
+    ctx.fillRect(0, 50, 120, 150);
+    return canvas.toDataURL().split(",")[1];
+  });
+  await page.getByLabel("选择进度照").setInputFiles({
+    name: "模拟裁剪.png", mimeType: "image/png", buffer: Buffer.from(bands, "base64"),
+  });
+  const cropSlider = page.getByLabel("裁去照片顶部的比例");
+  await cropSlider.press("Home");
+  for (let i = 0; i < 25; i++) await cropSlider.press("ArrowRight");
+  await page.getByAltText("加密保存前的照片预览").waitFor();
   await page.getByRole("button", { name: "加密保存" }).click();
   await page.getByText("加密照片已保存。").waitFor();
   await page.reload();
@@ -310,9 +332,16 @@ try {
     .locator(".photo-list")
     .getByRole("button", { name: "查看", exact: true })
     .click();
-  await page.getByAltText(/个人进度照/).waitFor();
+  const cropped = await page.getByAltText(/个人进度照/).evaluate(async (img) => {
+    await img.decode();
+    const ctx = document.createElement("canvas").getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    return { size: [img.naturalWidth, img.naturalHeight], pixel: [...ctx.getImageData(5, 5, 1, 1).data] };
+  });
+  assert.deepEqual(cropped.size, [120, 150]);
+  assert(cropped.pixel[0] < 10 && cropped.pixel[2] > 245);
   await page.getByRole("button", { name: "锁定" }).click();
-  checked("照片元数据清除、加密保存、重新打开解锁");
+  checked("裁去顶部后加密保存，重新解锁的照片尺寸与像素均符合裁剪预览");
   await page
     .locator("footer")
     .filter({ hasText: "已就绪 · 可离线训练" })

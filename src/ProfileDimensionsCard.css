@@ -1,0 +1,99 @@
+.profile-dimensions {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.profile-dimensions h2 {
+  color: var(--green);
+  font-size: 1.35rem;
+}
+.profile-dimensions h3 {
+  font-size: 1rem;
+}
+.profile-dimensions .dimension-note,
+.dimension-axes small {
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
+.profile-dimensions .dimension-note {
+  margin: 0.4rem 0 0;
+}
+.dimension-summaries {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 1.25rem 2rem;
+  border-block: 1px solid var(--line);
+  padding-block: 1.1rem;
+  margin-block: 1.1rem;
+}
+.dimension-facts {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.7rem 0 0;
+}
+.dimension-facts > div {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 29%) 1fr;
+  gap: 0.65rem;
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+.dimension-facts dt,
+.dimension-axis-label span {
+  color: var(--mid);
+}
+.dimension-facts dd {
+  margin: 0;
+}
+.dimension-facts small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.dimension-axes {
+  display: grid;
+  row-gap: 0.85rem;
+  list-style: none;
+  margin: 1rem 0;
+  padding: 0;
+}
+.dimension-axis-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.2rem 1rem;
+  font-size: 0.88rem;
+}
+.dimension-track {
+  height: 0.45rem;
+  margin-top: 0.3rem;
+  overflow: hidden;
+  border-radius: 1rem;
+  background: var(--line);
+}
+.dimension-track i {
+  display: block;
+  height: 100%;
+  background: var(--green);
+}
+.dimension-gap {
+  font-size: 0.9rem;
+  line-height: 1.65;
+}
+.dimension-cues summary {
+  width: fit-content;
+  padding-block: 0.7rem;
+  min-height: 44px;
+  color: var(--green);
+  font-size: 0.875rem;
+}
+.dimension-cues p,
+.dimension-cues ul {
+  margin: 0;
+  line-height: 1.65;
+  font-size: 0.875rem;
+}
+.dimension-cues ul {
+  padding-inline-start: 1.1rem;
+}

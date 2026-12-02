@@ -4,6 +4,7 @@ import {
   type ActivityId,
   type EquipmentId,
 } from "./knowledge.ts";
+import { compareEquipmentDifficulty } from "./equipmentCatalog.ts";
 import type { CoachState, Preference, Session } from "./coach.ts";
 import type {
   OnboardingDraft,
@@ -398,6 +399,7 @@ function options(
           familiarity === "needs-help" ? skill : preference || skill;
         return {
           unavailable,
+          equipment,
           preferenceOrder: today ? 2 : less ? 1 : 0,
           familiar: familiarity === "ready",
           index,
@@ -415,6 +417,7 @@ function options(
           Number(a.unavailable) - Number(b.unavailable) ||
           a.preferenceOrder - b.preferenceOrder ||
           Number(b.familiar) - Number(a.familiar) ||
+          compareEquipmentDifficulty(a.equipment, b.equipment) ||
           a.index - b.index,
       )
       .map((v) => v.candidate);
@@ -568,6 +571,16 @@ function lessonForChoice(d: OnboardingDraft, slot: EquipmentSlot): PlannedDay {
     delete lesson.progression;
   }
   return lesson;
+}
+
+/** 预览只读取已选动作；是否能开课仍由现场核对和确认事件决定。 */
+export function previewEquipmentLesson(d: OnboardingDraft, slot: EquipmentSlot) {
+  if (!slot.selected || slot.closed || !slot.timeFits || !d.minutes)
+    return null;
+  if (v4(d) && !slot.candidates.some((candidate) => candidate.id === slot.selected))
+    return null;
+  const selection = { ...slot, chosen: slot.selected };
+  return v4(d) ? lessonForChoice(d, selection) : prior.createLesson(d, selection);
 }
 function activeChoiceContext(state: CoachState, session: Session) {
   const original = session.plannedDay;

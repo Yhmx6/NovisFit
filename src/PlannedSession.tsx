@@ -21,18 +21,41 @@ import {
 } from "./coach";
 import { currentStationSets, mainExercise } from "./sessionRules";
 import { sessionEquipmentOptions } from "./planning";
+import { postureCuesFor } from "./intakePreferences";
 import { feedback, phases, uniqueId } from "./common";
 import type { SessionViewProps } from "./SessionView";
 import { RestClock, FeelInput } from "./SessionInputs";
 import { EquipmentVisual } from "./EquipmentVisual";
 import "./planned-session.css";
 
+function QuickFill({
+  label,
+  values,
+  onChoose,
+}: {
+  label: string;
+  values: string[];
+  onChoose: (value: string) => void;
+}) {
+  return (
+    <div className="station-shortcuts" role="group" aria-label={label}>
+      {values.map((value) => (
+        <button key={value} type="button" onClick={() => onChoose(value)}>
+          {value}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function EquipmentCheck({
   activityId,
+  recentStation,
   onConfirm,
   pending,
 }: {
   activityId: ActivityId;
+  recentStation?: Station;
   onConfirm: (station: Station) => void;
   pending: boolean;
 }) {
@@ -43,6 +66,27 @@ function EquipmentCheck({
   const isTreadmill = activityId === "treadmill-walk";
   const cardioMachine = isTreadmill || activityId === "recumbent-bike";
   const [confirmed, setConfirmed] = useState(false);
+  const [location, setLocation] = useState("");
+  const [setting, setSetting] = useState("");
+  const locationChoices = [
+    ...new Set([
+      ...(recentStation?.label && recentStation.label.length <= 65
+        ? [recentStation.label]
+        : []),
+      ...[1, 2].map((n) => `本馆 · ${n} 号${isFree ? "架" : "机"}`),
+    ]),
+  ];
+  const settingChoices = [
+    ...new Set([
+      ...(recentStation?.label === location &&
+      recentStation.setting &&
+      recentStation.setting.length <= 65
+        ? [recentStation.setting]
+        : []),
+      "座椅 1 档",
+      "座椅 2 档",
+    ]),
+  ];
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!confirmed || pending) return;
@@ -85,28 +129,48 @@ function EquipmentCheck({
         ))}
       </ul>
       {(isMachine || isFree || cardioMachine) && (
-        <label>
-          {isFree ? "场馆或哑铃架标识" : "场馆和本机标识"}
-          <input
-            name="location"
-            required
-            maxLength={65}
-            placeholder={
-              isFree ? "例如：楼下健身房 · A 架" : "例如：楼下健身房 · 03 号"
-            }
+        <div className="station-field">
+          <label>
+            {isFree ? "场馆或哑铃架标识" : "场馆和本机标识"}
+            <input
+              name="location"
+              required
+              maxLength={65}
+              value={location}
+              onChange={(event) => setLocation(event.target.value)}
+              placeholder={
+                isFree ? "例如：楼下健身房 · A 架" : "例如：楼下健身房 · 03 号"
+              }
+            />
+          </label>
+          <QuickFill
+            label="快捷填写场馆标识"
+            values={locationChoices}
+            onChoose={setLocation}
           />
-        </label>
+          <small>给同一台器材用同一个名字，换机时请选用不同的标识。</small>
+        </div>
       )}
       {isMachine && (
-        <label>
-          本机设置
-          <input
-            name="setting"
-            required
-            maxLength={65}
-            placeholder="例如：座椅 3 档；照抄本机设置"
+        <div className="station-field">
+          <label>
+            本机设置
+            <input
+              name="setting"
+              required
+              maxLength={65}
+              value={setting}
+              onChange={(event) => setSetting(event.target.value)}
+              placeholder="例如：座椅 3 档；照抄本机设置"
+            />
+          </label>
+          <QuickFill
+            label="快捷填写本机设置"
+            values={settingChoices}
+            onChoose={setSetting}
           />
-        </label>
+          <small>按眼前机器的实际刻度点选或填写。</small>
+        </div>
       )}
       {cardioMachine && (
         <label>
@@ -306,8 +370,13 @@ export function PlannedSession({
     card = id ? activities[id] : null;
   const warmup = walkWarmupTarget(session, state);
   const station = session.station;
+  const recentStation = [...state.sessions].reverse().find(
+    (previous) => previous.day <= session.day && previous.station?.exerciseId === id,
+  )?.station ?? undefined;
   const next = getNextStep(session, state);
   const readiness = id ? stationReadiness(state, id, session.day) : null;
+  const confirmedProfile = state.plan?.input ?? state.profile;
+  const postureCues = id ? postureCuesFor(confirmedProfile?.postureConcerns, id) : [];
   const last = currentStationSets(session).at(-1),
     planItems = session.plannedDay?.items ?? [];
   const rest = last
@@ -483,6 +552,7 @@ export function PlannedSession({
         <EquipmentCheck
           key={id + "-new-station"}
           activityId={id}
+          recentStation={recentStation}
           pending={pending}
           onConfirm={(chosen) =>
             void save({
@@ -596,6 +666,7 @@ export function PlannedSession({
           <EquipmentCheck
             key={id}
             activityId={id}
+            recentStation={recentStation}
             pending={pending}
             onConfirm={(chosen) =>
               void save({
@@ -628,6 +699,14 @@ export function PlannedSession({
                   <li key={step}>{step}</li>
                 ))}
               </ol>
+              {postureCues.length > 0 && (
+                <>
+                  <h4>按你关注的体态自检</h4>
+                  <ul className="steptext">
+                    {postureCues.map((cue) => <li key={cue}>{cue}</li>)}
+                  </ul>
+                </>
+              )}
             </details>
           )}
           <details>
