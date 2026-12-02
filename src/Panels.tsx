@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ArrowRight,
   BookOpen,
@@ -41,12 +41,22 @@ import {
 } from "./common";
 import { unitLabel } from "./SessionView";
 import { CorrectSet } from "./CorrectSet";
-import { plannedDayFor } from "./planning";
+import { hasAdjustableLesson, plannedDayFor } from "./planning";
 import { CalendarExport } from "./CalendarExportPanel";
 import { recoveryItem } from "./calendarExport";
 import { SessionOutcome } from "./OutcomesPanel";
 import { EquipmentVisual } from "./EquipmentVisual";
 import { compareEquipmentDifficulty, equipmentCatalog } from "./equipmentCatalog";
+import { recoveryImpact } from "./recoveryImpact";
+import "./recovery-panel.css";
+
+const adjustOptions: { id: Reason; label: string; preset: string }[] = [
+  { id: "time", label: "临时有事", preset: "临时有事/时间紧" },
+  { id: "sleep", label: "昨晚没睡好", preset: "熬夜没睡好" },
+  { id: "fatigue", label: "今天很累", preset: "感觉特别累" },
+  { id: "illness", label: "正在生病", preset: "生病/发热" },
+  { id: "pain", label: "受伤或疼痛", preset: "受伤/新发疼痛" },
+];
 
 export function AdjustForm({
   day,
@@ -57,17 +67,12 @@ export function AdjustForm({
   day: string;
   state: CoachState;
   run: Run;
-  done: () => void;
+  done: (message: string) => void;
 }) {
-  const options: { id: Reason; label: string }[] = [
-    { id: "time", label: "临时有事" },
-    { id: "sleep", label: "昨晚没睡好" },
-    { id: "fatigue", label: "今天很累" },
-    { id: "illness", label: "正在生病" },
-    { id: "pain", label: "受伤或疼痛" },
-  ];
   const modern = Number(state.plan?.rulesVersion) >= 3;
   const [selected, setSelected] = useState<Reason[]>(["time"]);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const adjustable = hasAdjustableLesson(state, day);
   const hasActivity = state.sessions.some(
     (s) => s.day === day && hasSessionActivity(s),
   );
@@ -79,6 +84,7 @@ export function AdjustForm({
     ["pain", "illness", "fatigue", "sleep", "time"] as Reason[]
   ).find((id) => selected.includes(id));
   const hold = reason === "illness" || reason === "pain";
+  const pausesOvernight = hold && state.sessions.some((s) => s.status === "active" && s.day < day);
   const timeChoice = reason === "time";
   const action = hold
     ? "暂停训练"
@@ -94,11 +100,33 @@ export function AdjustForm({
         : [id],
     );
   }
-  const onOtherDay = choice === "move" && timeChoice;
+  function applyPreset(id: Reason) {
+    setSelected((current) => {
+      const healthReasons = current.filter((value) => value === "illness" || value === "pain");
+      if (!modern) return healthReasons.length ? healthReasons : [id];
+      return [...new Set([...healthReasons, id])];
+    });
+    if (id === "time") setChoice("short");
+    requestAnimationFrame(() => confirmRef.current?.focus());
+  }
+  const onOtherDay = adjustable && choice === "move" && timeChoice;
   const collision =
     onOtherDay &&
     (plannedDayFor(state, date) ||
       state.plan?.pendingSlots?.some((s) => s.date === date));
+  function adjustmentNote() {
+    if (collision) return "这天已有安排，请选另一天。";
+    if (pausesOvernight) return "保存后会暂停进行中的训练，已经做过的练习会保留。";
+    if (!adjustable) return hold
+      ? "记录后今天暂停训练，下次开练前再确认身体状态。"
+      : "保存今日状态，后续课程日期保持原安排。";
+    if (hold) return "今天暂停，保留已做内容。明显或持续不适请寻求专业协助。";
+    if (onOtherDay) return "把本课移到选定日期，其他课按原日历。";
+    if (!timeChoice) return "本次减少训练量，保留熟悉的练习。如有疼痛或生病，请一并选中。";
+    return choice === "skip"
+      ? "本次按实际完成内容收尾，下次照原安排。"
+      : "今天保留短时练习，减少剩余的训练量。";
+  }
   return (
     <form
       className="formstack"
@@ -111,22 +139,31 @@ export function AdjustForm({
             day,
             reason,
             ...(modern ? { reasons: selected } : {}),
+            ...(pausesOvernight ? { pauseOngoing: true as const } : {}),
             ...(onOtherDay ? { toDay: date } : {}),
-            ...(modern && timeChoice && choice === "skip"
+            ...(adjustable && modern && timeChoice && choice === "skip"
               ? { skip: true as const }
               : {}),
           })
         )
-          done();
+          done(pausesOvernight ? "已暂停进行中的训练" : adjustable ? "今天的安排已更新" : "今天的状态已记录");
       }}
     >
       <p className="lead">
-        {shortDate(day)}的安排有变化，已经做过的练习会保留。
+        {shortDate(day)}{adjustable ? "的安排有变化，已经做过的练习会保留。" : "可以在这里记录今天的状态。"}
       </p>
+      <fieldset className="adjust-presets">
+        <legend>今天状态有变 · 快捷选择</legend>
+        <div className="chips">
+          {adjustOptions.map((o) => (
+            <button key={o.id} type="button" onClick={() => applyPreset(o.id)}>{o.preset}</button>
+          ))}
+        </div>
+      </fieldset>
       <fieldset>
         <legend>今天遇到什么情况？{modern && "（可多选）"}</legend>
         <div className="chips">
-          {options.map((o) => (
+          {adjustOptions.map((o) => (
             <button
               key={o.id}
               type="button"
@@ -139,7 +176,7 @@ export function AdjustForm({
           ))}
         </div>
       </fieldset>
-      {timeChoice && (
+      {adjustable && timeChoice && (
         <label>
           怎样调整
           <select
@@ -168,26 +205,29 @@ export function AdjustForm({
           />
         </label>
       )}
-      {reason && (
-        <p className="softnote">
-          {collision
-            ? "这天已有安排，请选另一天。"
-            : hold
-              ? "今天暂停，保留已做内容。明显或持续不适请寻求专业协助。"
-              : onOtherDay
-                ? "把本课移到选定日期，其他课按原日历。"
-                : choice === "skip" && timeChoice
-                  ? "本次按实际完成内容收尾，下次照原安排。"
-                  : timeChoice
-                    ? "今天保留短时练习，减少剩余的训练量。"
-                    : "本次减少训练量，保留熟悉的练习。如有疼痛或生病，请一并选中。"}
-        </p>
-      )}
-      <button className="primary" disabled={!reason || !!collision}>
-        确认{action}
+      {reason && <p className="softnote">{adjustmentNote()}</p>}
+      <button ref={confirmRef} className="primary" disabled={!reason || !!collision}>
+        确认{adjustable || pausesOvernight ? action : "记录今日状态"}
         <Check size={16} />
       </button>
     </form>
+  );
+}
+
+export function RecoveryImpactCard({ state, day }: { state: CoachState; day: string }) {
+  const impact = recoveryImpact(state, day);
+  if (!impact) return null;
+  const { title, notes, session } = impact;
+  return (
+    <section className="paper recovery-impact" aria-labelledby="recovery-impact-title">
+      <div className="sectionheading">
+        <HeartPulse size={19} aria-hidden="true" />
+        <h2 id="recovery-impact-title">最近回访结论</h2>
+      </div>
+      <p className="muted">{shortDate(session.day)}的训练 · {shortDate(session.recovery.day)}回访 · {feelings[session.recovery.feeling]}</p>
+      <h3>{title}</h3>
+      {notes.length > 0 && <p>{notes.join("")}</p>}
+    </section>
   );
 }
 

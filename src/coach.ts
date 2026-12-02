@@ -112,6 +112,9 @@ export interface Session {
     day: string;
     feeling: RecoveryFeeling;
     medicallyCleared?: boolean;
+    /** 同日补答或更正不同训练的回访时，按事件顺序展示最后一次。 */
+    recordedOrder?: number;
+    invalidatedLoadProposal?: true;
   } | null;
   mode: TrainingMode;
   workGoal: number;
@@ -204,7 +207,7 @@ export type CoachCommand =
       feeling: RecoveryFeeling;
       medicallyCleared?: boolean;
     }
-  | ({ type: "reschedule" } & Change)
+  | ({ type: "reschedule"; pauseOngoing?: true } & Change)
   | {
       type: "preference";
       exerciseId: string;
@@ -1001,6 +1004,8 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
       const reasons = v3 ? adjustmentReasons(c.reason, c.reasons) : [c.reason];
       const primaryReason = reasons[0];
       const healthHold = primaryReason === "illness" || primaryReason === "pain";
+      check(c.pauseOngoing === undefined || (c.pauseOngoing === true && healthHold && c.day === event.localDay),
+        "请按今天实际报告的身体情况确认暂停。");
       check(!v3 || c.skip === undefined || c.skip === true, "请重新确认是否跳过。");
       check(!v3 || !c.toDay || (!c.skip && !healthHold), "有身体不适请先暂停；改期和跳过须选择其中一项。");
       check(
@@ -1043,7 +1048,9 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
       ];
       const plan = dayPlan(next, c.day);
       next.sessions = state.sessions.map((original) => {
-        if (original.day !== c.day || original.status !== "active") return original;
+        // 旧改排事件只作用于开课日，新版的明确暂停也覆盖跨日未收尾的课。
+        const overnightHealthHold = c.pauseOngoing === true && original.day < c.day;
+        if (original.status !== "active" || (original.day !== c.day && !overnightHealthHold)) return original;
         const s = clearSetPreparation(original);
         if (s.executionVersion === 3 && c.skip && !healthHold && !next.changes.some(change => change.day === c.day && (change.reason === "illness" || change.reason === "pain")))
           return {...s, status:"finished", skipped:true, endedDay:event.localDay, revision:event.id};
@@ -1251,9 +1258,14 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
         (c.feeling === "good" && s.stoppedFor === "urgent"),
       "专业恢复确认只适用于已自报恢复良好的紧急停止记录。",
     );
+    const invalidatedLoadProposal = (c.feeling === "pain" || c.feeling === "unwell") &&
+      proposals(state, event.localDay).some((p) =>
+        p.sessionIds.includes(s.id) && (p.status === "pending" || p.status === "accepted"));
     s.recovery = {
       day: c.day,
       feeling: c.feeling,
+      recordedOrder: next.seen.length,
+      ...(invalidatedLoadProposal ? { invalidatedLoadProposal: true } : {}),
       ...(c.medicallyCleared ? { medicallyCleared: true } : {}),
     };
   } else if (c.type === "prepareNextSet") {

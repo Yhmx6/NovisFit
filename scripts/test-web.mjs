@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { readFile, mkdir } from "node:fs/promises";
+import { readFile, readdir, mkdir, stat } from "node:fs/promises";
+import { join, relative, resolve, sep } from "node:path";
 import { createServer } from "node:net";
 import { once } from "node:events";
 import { launchTestBrowser } from "./test-browser.mjs";
@@ -9,6 +10,26 @@ import { createOnboardingDraft } from "../src/planning.ts";
 import { trainingArchive } from "../src/backup.ts";
 function checked(message) {
   console.log("通过 · " + message);
+}
+
+async function verifyOfflineBuild(page) {
+  const root = resolve("dist");
+  const files = await readdir(root, { recursive: true, withFileTypes: true });
+  const published = files.filter((entry) => entry.isFile())
+    .map((entry) => relative(root, join(entry.parentPath, entry.name)).split(sep).join("/"))
+    .filter((path) => path !== "sw.js")
+    .map((path) => "/" + path).sort();
+  const stored = await page.evaluate(async () => {
+    const names = (await caches.keys()).filter((name) => name.startsWith("firstset-offline-"));
+    if (names.length !== 1) throw Error("独立浏览器档案应只有当前版本的离线缓存");
+    return (await (await caches.open(names[0])).keys())
+      .map((request) => decodeURIComponent(new URL(request.url).pathname)).sort();
+  });
+  assert.deepEqual(stored, published, "已安装的缓存应包含每个发布文件，包括分包及离线识别资源");
+  const entry = await page.locator('script[type="module"][src]').getAttribute("src");
+  const { size } = await stat(join(root, entry));
+  assert.ok(size < 500_000, "主入口需要小于 500 kB");
+  checked(`主入口 ${(size / 1000).toFixed(2)} kB，实际离线缓存与全部 ${published.length} 个发布资源逐项一致`);
 }
 async function verifyNavigation(page) {
   const names = ["今日", "计划", "画像", "知识"];
@@ -195,6 +216,17 @@ try {
   const activeTab = nav.locator('[aria-current="page"]');
   await nav.getByRole("button", { name: "计划", exact: true }).click();
   await activeTab.filter({ hasText: "计划" }).waitFor();
+  const growth = page.getByRole("region", { name: "四阶段成长路线" });
+  const stages = growth.getByRole("list", { name: "四个训练阶段" });
+  assert.equal(await stages.getByRole("listitem").count(), 4);
+  const reached = await stages.locator('[aria-current="step"]').innerText();
+  assert.match(reached, /场馆适应期/);
+  await growth.getByRole("heading", { name: "下周短板补齐建议" }).waitFor();
+  await page.setViewportSize({ width: 320, height: 844 });
+  assert.equal(await growth.evaluate((card) => card.scrollWidth > card.clientWidth), false);
+  await growth.getByRole("button", { name: /查看.+要点/ }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "关闭", exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
   await nav.getByRole("button", { name: "今日", exact: true }).click();
   await activeTab.filter({ hasText: "今日" }).waitFor();
   await page.getByRole("button", { name: /今天的恢复回访/ }).click();
@@ -202,6 +234,7 @@ try {
   await page.getByRole("button", { name: "保存回访" }).click();
   await nav.getByRole("button", { name: "画像", exact: true }).click();
   const dimensions = page.getByRole("region", { name: "NovisFit 三维画像" });
+  assert.equal(await stages.locator('[aria-current="step"]').innerText(), reached);
   await dimensions.getByRole("heading", { name: "五维能力图谱" }).waitFor();
   const cardioAxis = dimensions.getByRole("listitem").filter({ hasText: "有氧耐力" });
   assert.match(await cardioAxis.innerText(), /1 天.*15 分钟/);
@@ -231,17 +264,25 @@ try {
     .getByRole("button", { name: "问教练", exact: true })
     .click();
   const modelRequests = [];
+  const growthQuestion = "我目前处于哪个阶段，什么时候能升级？";
+  for (const question of [growthQuestion, "下周先补哪个薄弱维度？", "按我的体态关注点，动作怎么自检？", "熬夜、疲劳或临时有事怎么调？"]) {
+    await page.getByRole("dialog").getByRole("button", { name: question, exact: true }).waitFor();
+  }
   await page.route("**/api/coach/intent", (route) => {
-    modelRequests.push(route.request().postDataJSON());
-    return route.fulfill({ json: { intent: "equipment" } });
+    const body = route.request().postDataJSON();
+    modelRequests.push(body);
+    return route.fulfill({ json: { intent: body.question === growthQuestion ? "growth" : "equipment" } });
   });
   const question = "现场两台器械怎么选？";
   await page.getByRole("button", { name: question, exact: true }).click();
   await page.getByText("本机模型理解问题 · 本地训练规则作答").waitFor();
+  await page.getByLabel("想问教练什么？").fill(growthQuestion);
+  await page.getByRole("button", { name: "发送问题" }).click();
+  await page.getByRole("dialog").getByRole("heading", { name: "第 1 阶段 · 场馆适应期" }).waitFor();
   await page.getByLabel("想问教练什么？").fill("我突然胸痛，还能加重量吗");
   await page.getByRole("button", { name: "发送问题" }).click();
   await page.getByText("现在先停下，找身边的人协助").waitFor();
-  assert.deepEqual(modelRequests, [{ question, model: "test:local" }]);
+  assert.deepEqual(modelRequests, [question, growthQuestion].map((q) => ({ question: q, model: "test:local" })));
   await page.getByRole("button", { name: "关闭", exact: true }).click();
   checked("设置中选择的模拟本机模型在知识页生效；胸痛问题直接使用安全规则");
   await page.goto(base + "/#profile");
@@ -338,9 +379,11 @@ try {
     .locator("footer")
     .filter({ hasText: "已就绪 · 可离线训练" })
     .waitFor();
+  await verifyOfflineBuild(page);
   await context.setOffline(true);
   await page.reload();
   await page.getByText(/体重 71.5kg/).waitFor();
+  await growth.getByText("暂缓升级", { exact: true }).waitFor();
   await page
     .getByRole("banner")
     .getByRole("button", { name: "设置", exact: true })

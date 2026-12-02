@@ -229,3 +229,130 @@ test("离线教练能追溯实际记录，身体异常优先且无法匹配时�
   assert.match(coachAnswer(emptyState(), day, "effect").body, /实际练习 0 天/);
   assert.match(coachAnswer(emptyState(), day).title, /还没匹配/);
 });
+
+test("问成长与短板时使用当天可见的真实到访、正式组和五维覆盖", () => {
+  const empty = emptyState();
+  assert.match(
+    coachAnswer(empty, day, "growth").title,
+    /第 1 阶段.*场馆适应期/,
+  );
+  assert.match(coachAnswer(empty, day, "gaps").body, /还没有记下具体动作/);
+  const state = {
+    ...empty,
+    sessions: ["2026-05-25", "2026-05-27", "2026-06-01", day, "2026-06-08"].map(
+      (date) => ({
+        id: date,
+        day: date,
+        status: "finished",
+        endedDay: date,
+        recovery: null,
+        station: {
+          id: "wall-A",
+          label: "墙",
+          setting: "",
+          exerciseId: "wall-pushup",
+          kind: "bodyweight",
+          unit: "none",
+        },
+        sets: [
+          {
+            id: date + "-1",
+            phase: "work",
+            reps: 6,
+            load: null,
+            pain: "none",
+            feel: "steady",
+          },
+        ],
+      }),
+    ),
+  };
+  const growth = coachAnswer(
+    state,
+    day,
+    routeQuestion("我的训练阶段什么时候升级？"),
+  );
+  assert.match(growth.title, /第 2 阶段.*动作巩固期/);
+  assert.match(growth.body, /2 个训练周、4 个到访日、4 个力量正式组/);
+  assert.match(growth.body, /进入第 3 阶段.*还差/);
+  assert.equal(growth.to, "profile");
+  const question = "练过靠墙俯卧撑了，我有哪些薄弱部位需要补齐？";
+  const gaps = coachAnswer(state, day, routeQuestion(question), question);
+  assert.match(gaps.body, /上肢拉.*下肢.*有氧耐力.*0 天/);
+  assert.match(gaps.body, /每次只引入一个变化/);
+  assert.equal(gaps.to, "profile");
+  state.sessions[3].status = "stopped";
+  state.sessions[3].stoppedFor = "local";
+  assert.match(coachAnswer(state, day, "growth").body, /暂缓升级/);
+  const held = coachAnswer(state, day, "gaps");
+  assert.match(held.body, /恢复|回访/);
+  assert.doesNotMatch(held.body, /每次只引入|可选/);
+});
+
+test("体态答复区分提问中的关注点与画像自评，明确动作和紧急症状优先分流", () => {
+  const state = {
+    ...emptyState(),
+    profile: {
+      name: "示例",
+      goal: "",
+      days: [2],
+      minutes: 20,
+      postureConcerns: ["rounded-shoulders"],
+    },
+  };
+  const saved = coachAnswer(
+    state,
+    day,
+    "posture",
+    "按我的体态关注点，动作怎么自检？",
+  );
+  assert.match(saved.body, /画像中关注「肩膀容易向前扣」.*座椅/);
+  const question = "我有骨盆前倾，腿举时要注意什么？";
+  const answer = coachAnswer(state, day, routeQuestion(question), question);
+  assert.match(answer.body, /你问到「站立时腰容易往前挺」/);
+  assert.match(answer.body, /背部能舒适贴靠、双脚能稳稳踩住/);
+  assert.doesNotMatch(answer.body, /画像中关注|确诊/);
+  assert.equal(coachAnswer(state, day, "equipment", question).topic, "posture");
+  assert.equal(coachAnswer(state, day, "urgent", question).topic, "urgent");
+  for (const [question, expected] of [
+    ["圆肩想补短板，但突然胸痛", "urgent"],
+    ["我想升级，今天膝盖有点疼", "injury"],
+    ["我想了解训练阶段，今天发热", "change"],
+    ["我很疲劳，能做器械进阶吗", "change"],
+    ["我临时有事，能改练腿举吗", "change"],
+  ]) {
+    assert.equal(routeQuestion(question), expected);
+    assert.equal(coachAnswer(state, day, "growth", question).topic, expected);
+  }
+});
+
+test("临时变化按实际入口引导，回答本身不改训练日志", () => {
+  const state = emptyState();
+  const question = "临时有事，熬夜又没睡好该怎么调？";
+  const answer = coachAnswer(state, day, routeQuestion(question), question);
+  assert.equal(answer.to, "intake");
+  assert.match(answer.body, /熬夜没睡好.*临时有事/);
+  state.plan = {
+    id: "rest-day",
+    mode: "training",
+    days: [],
+    input: createOnboardingDraft(day),
+  };
+  const rest = coachAnswer(state, day, "change", "临时有事");
+  assert.equal(rest.to, "adjust");
+  assert.match(rest.body, /没有待调整的课.*记录今天的状态/);
+  assert.doesNotMatch(rest.body, /可缩短练习/);
+  state.sessions.push({
+    id: "active",
+    day,
+    status: "active",
+    station: null,
+    sets: [],
+  });
+  const before = structuredClone(state);
+  const active = coachAnswer(state, day, "change", "感觉特别累怎么调？");
+  assert.equal(active.to, "adjust");
+  assert.equal(active.action, "今天状态有变");
+  assert.match(active.body, /感觉特别累.*降低.*确认/);
+  assert.deepEqual(state, before);
+});

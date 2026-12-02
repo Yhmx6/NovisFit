@@ -472,6 +472,8 @@ async function otherSituations(browser) {
     await p.reload({ waitUntil: "networkidle" });
     await clickDayFollow(p, "新发刺痛或影响活动");
     await box.waitFor({ state: "hidden" });
+    const conclusion = p.getByRole("region", { name: "最近回访结论" });
+    await conclusion.getByText(/坐姿器械推胸已暂停/).waitFor();
     await p.goto(root + "/#history");
     await p.getByRole("button", { name: "更正回访", exact: true }).click();
     await box.getByRole("radio", { name: "和平时差不多" }).check();
@@ -481,6 +483,17 @@ async function otherSituations(browser) {
     assert.equal(s.sets.length, 1);
     assert.equal(s.recovery.feeling, "good");
     assert.equal(s.stoppedFor, "local");
+    await p.goto(root + "/#today");
+    await conclusion.getByText(/和平时差不多/).waitFor();
+    assert.doesNotMatch(await conclusion.innerText(), /坐姿器械推胸已暂停/);
+    await p.getByRole("button", { name: "今天状态有变" }).click();
+    await box.getByRole("button", { name: "临时有事/时间紧", exact: true }).click();
+    assert.equal(await box.getByLabel("怎样调整").count(), 0);
+    await box.getByRole("button", { name: "确认记录今日状态" }).click();
+    await box.waitFor({ state: "hidden" });
+    const change = (await getState(p)).changes.at(-1);
+    assert.equal(change.reason, "time");
+    assert.equal(change.toDay, undefined);
     console.log("通过 · 训练中疼痛停止，次日记录疼痛后更正恢复感受");
   } finally {
     await stopped.ctx.close();
@@ -494,6 +507,20 @@ async function otherSituations(browser) {
     await untilCount(p, 1);
     await box.getByRole("button", { name: "关闭" }).click();
     await p.getByRole("button", { name: "调整安排" }).click();
+    for (const [preset, reason] of [
+      ["熬夜没睡好", "昨晚没睡好"], ["感觉特别累", "今天很累"],
+      ["生病/发热", "正在生病"], ["受伤/新发疼痛", "受伤或疼痛"],
+      ["临时有事/时间紧", "临时有事"],
+    ]) {
+      await box.getByRole("button", { name: preset, exact: true }).click();
+      assert.equal(await box.getByRole("button", { name: reason, exact: true }).getAttribute("aria-pressed"), "true");
+    }
+    await box.locator("button:focus").filter({ hasText: "确认暂停训练" }).waitFor();
+    assert.equal(await box.getByRole("button", { name: "受伤或疼痛", exact: true }).getAttribute("aria-pressed"), "true");
+    assert.equal(await box.getByRole("button", { name: "正在生病", exact: true }).getAttribute("aria-pressed"), "true");
+    assert.equal((await getState(p)).changes.length, 0);
+    await box.getByRole("button", { name: "受伤或疼痛", exact: true }).click();
+    await box.getByRole("button", { name: "正在生病", exact: true }).click();
     await box.getByRole("button", { name: "今天很累" }).click();
     await box.getByRole("button", { name: "确认降低训练量" }).click();
     await box.waitFor({ state: "hidden" });

@@ -1,0 +1,24 @@
+.adjust-today,
+.adjust-presets .chips button {
+  min-height: 44px;
+}
+.adjust-presets .chips {
+  gap: 8px;
+}
+.formstack .adjust-presets .chips button {
+  border-color: var(--line);
+  background: var(--paper);
+  color: var(--green);
+}
+.recovery-impact {
+  display: grid;
+  gap: 7px;
+  margin-bottom: 15px;
+}
+.recovery-impact h3 {
+  font-size: 1rem;
+}
+.recovery-impact p {
+  margin: 0;
+  line-height: 1.55;
+}

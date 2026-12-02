@@ -60,6 +60,7 @@ import { CycleOutline } from "./CycleOutline";
 import { PlanOverview } from "./PlanOverview";
 import { ProfileInsights } from "./ProfileInsights";
 import { ProfileDimensionsCard } from "./ProfileDimensionsCard";
+import { GrowthStageCard } from "./GrowthStageCard";
 import { MeasurementsPanel } from "./MeasurementsPanel";
 import { AssessmentPanel } from "./AssessmentPanel";
 import {
@@ -81,6 +82,7 @@ import {
   Library,
   Proposals,
   RecoveryForm,
+  RecoveryImpactCard,
   SessionDetails,
 } from "./Panels";
 
@@ -732,12 +734,12 @@ export default function App() {
                             : "查看动作、器材和每条提示的依据，也可以向教练提问。"}
               </p>
             </div>
-            {page === "today" && (active || scheduled) && (
+            {page === "today" && (active || state.plan) && (
               <button
-                className="outlinebtn"
+                className="outlinebtn adjust-today"
                 onClick={() => show({ kind: "adjust" })}
               >
-                <SlidersHorizontal size={16} /> 调整安排
+                <SlidersHorizontal size={16} /> {active || scheduled ? "调整安排" : "今天状态有变"}
               </button>
             )}
             {page === "settings" && (
@@ -784,6 +786,7 @@ export default function App() {
               </button>
             </div>
           )}
+          {loaded && page === "today" && <RecoveryImpactCard state={state} day={day} />}
           {!loaded ? (
             <p className="muted" role="status">
               正在打开本机档案…
@@ -850,6 +853,7 @@ export default function App() {
               ) : (
                 <>
                   <ProfileDimensionsCard state={state} day={day} />
+                  <GrowthStageCard state={state} day={day} openActivity={(id) => show({ kind: "activity", id })} />
                   <AssessmentPanel state={state} day={day} />
                   <WeekOutcome state={state} day={day} />
                   <ProgressHistory state={state} day={day} />
@@ -942,6 +946,7 @@ export default function App() {
                   我的画像与回顾 <ChevronRight size={16} />
                 </button>
               </div>
+              <GrowthStageCard state={state} day={day} openActivity={(id) => show({ kind: "activity", id })} />
             </>
           ) : page === "today" ? (
             <>
@@ -1158,9 +1163,9 @@ export default function App() {
               state={state}
               day={day}
               run={run}
-              done={() => {
+              done={(message) => {
                 close();
-                setNote("今天的安排已更新");
+                setNote(message);
               }}
             />
           )}
@@ -1195,8 +1200,8 @@ export default function App() {
               model={localModel.model}
               go={(to) => {
                 if (to === "adjust") {
-                  if (active || scheduled) show({ kind: "adjust" });
-                  else navigate("plan");
+                  if (active || state.plan) show({ kind: "adjust" });
+                  else navigate("intake");
                 } else navigate(to);
               }}
             />

@@ -74,13 +74,13 @@ test("本机接口只把本次问题交给已安装的本地模型，拒绝跨�
     ]);
     const models = await (await fetch(url + "/api/coach/models")).json();
     assert.deepEqual(models.models, ["sample:tiny"]);
-    const post = (origin = url) =>
+    const post = (origin = url, question = "这台器械怎么用") =>
       fetch(url + "/api/coach/intent", {
         method: "POST",
         headers: { origin, "Content-Type": "application/json" },
         body: JSON.stringify({
           model: "sample:tiny",
-          question: "这台器械怎么用",
+          question,
           unrequestedProfile: { weightKg: 80 },
         }),
       });
@@ -89,6 +89,19 @@ test("本机接口只把本次问题交给已安装的本地模型，拒绝跨�
     assert.equal(chat.messages.length, 2);
     assert.equal(chat.messages[1].content, "这台器械怎么用");
     assert.ok(!JSON.stringify(chat).includes("weightKg"));
+    for (const [topic, question] of [
+      ["growth", "我处于哪个阶段？"],
+      ["gaps", "该先补哪个薄弱维度？"],
+      ["posture", "按我的体态关注点怎么做动作自检？"],
+      ["change", "临时有事怎么调整？"],
+    ]) {
+      intent = topic;
+      assert.equal((await (await post(url, question)).json()).intent, topic);
+      assert.ok(chat.format.properties.intent.enum.includes(topic));
+      assert.ok(chat.messages[0].content.includes(topic));
+      assert.equal(chat.messages[1].content, question);
+      assert.ok(!JSON.stringify(chat).includes("weightKg"));
+    }
     intent = "increase-weight-100";
     assert.equal((await (await post()).json()).intent, "unknown");
     remote = true;

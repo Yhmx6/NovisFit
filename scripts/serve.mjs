@@ -35,6 +35,9 @@ const intents = [
   "body",
   "recovery",
   "change",
+  "growth",
+  "gaps",
+  "posture",
   "progress",
   "goal",
   "urgent",
@@ -42,7 +45,7 @@ const intents = [
   "unknown",
 ];
 const labels =
-  "start 今天如何开始；equipment 认器械或替换；weight 选重和记组；effect 评估训练效果；energy 估算消耗；body 个人身体指标；recovery 训练后回访；change 改期或疲劳生病调整；progress 加重或进阶；goal 目标或排课；urgent 急症；injury 受伤；unknown 其他。";
+  "start 今天如何开始。equipment 认器械或替换。weight 选重和记组。effect 评估训练效果。energy 估算消耗。body 个人身体指标。recovery 训练后回访。change 熬夜、疲劳、生病或临时有事怎么调整。growth 四阶段成长与升级条件。gaps 五维练习覆盖与下周短板。posture 体态关注与动作自检。progress 同机加重的依据。goal 目标或排课。urgent 急症。injury 受伤或新发疼痛。unknown 其他。遇到急症或新发疼痛时优先选择相应主题。";
 function json(res, status, body) {
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",

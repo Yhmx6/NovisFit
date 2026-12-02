@@ -939,6 +939,15 @@ export function plannedDayFor(
     : (lesson ?? null);
 }
 
+export function hasAdjustableLesson(state: CoachState, day: string): boolean {
+  const today = state.sessions.filter((session) => session.day === day);
+  if (today.some((session) => session.status === "active")) return true;
+  const skipped = state.changes.some(
+    (change) => change.day === day && change.skip && change.planId === state.plan?.id,
+  );
+  return !today.length && !skipped && !!plannedDayFor(state, day);
+}
+
 /** 保留训练动作和现场约束。缩时先压缩剩余组数与选做热身，再决定能否开课。 */
 export function adaptPlannedDay(
   lesson: PlannedDay,
