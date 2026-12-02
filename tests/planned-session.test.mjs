@@ -16,6 +16,8 @@ import {
 import { createOnboardingDraft } from "../src/planning.ts";
 import { activities, equipmentCatalog, sources } from "../src/knowledge.ts";
 import { mainExercise } from "../src/sessionRules.ts";
+import { nextSetGuidance } from "../src/setPreparation.ts";
+import { readArchive, trainingArchive } from "../src/backup.ts";
 import { existsSync } from "node:fs";
 
 const first = "2026-06-01",
@@ -182,6 +184,180 @@ function fixture(focus, id, options = {}, version = 3) {
     },
   };
 }
+
+function twoWorkSets() {
+  const f = fixture(
+    "strength",
+    "chest-press",
+    {
+      experience: "regular",
+      machineExperience: "independent",
+      intensityPreference: "moderate",
+    },
+    4,
+  );
+  f.start();
+  f.bind();
+  assert.equal(f.session().workGoal, 2);
+  return f;
+}
+
+function preparation(f, choice) {
+  const session = f.session();
+  return {
+    type: "prepareNextSet",
+    sessionId: session.id,
+    setId: session.sets.at(-1).id,
+    expectedRevision: session.revision,
+    choice,
+  };
+}
+
+test("微调按最近的组、设备和版本采纳；备份恢复后仍只影响尚未记录的组", () => {
+  const f = twoWorkSets();
+  f.log({ reps: 3, feel: "easy", stability: "steady" });
+  assert.equal(nextSetGuidance(f.session()).proposal.action, "keep");
+  f.send(preparation(f, "keep"));
+  const actual = f.log({ reps: 8, load: 5, feel: "easy", stability: "steady" });
+  assert.equal(f.session().nextSetPreparation, undefined);
+  const before = structuredClone(f.session().sets);
+  const { proposal } = nextSetGuidance(f.session());
+  assert.equal(proposal.action, "add-load");
+  assert.equal(proposal.suggestedLoad, 7.5);
+  const accept = preparation(f, "accept");
+  assert.throws(() => f.send({ ...accept, setId: "set-1" }), /最新/);
+  assert.throws(() => f.send({ ...accept, choice: "other" }), /有效/);
+  f.send(accept);
+  assert.deepEqual(f.session().nextSetPreparation, {
+    setId: actual.setId,
+    decision: "accept",
+  });
+  assert.deepEqual(f.session().sets, before);
+  assert.throws(() => f.send({ ...accept, choice: "ready" }), /更新/);
+  const rest = readArchive(JSON.stringify(trainingArchive(f.events)));
+  assert.deepEqual(replay(rest.events), f.state);
+  f.log({ reps: 6, load: 7.5, feel: "unsure" });
+  assert.equal(f.session().nextSetPreparation, undefined);
+  assert.equal(nextSetGuidance(f.session()), null);
+  assert.deepEqual(f.session().sets.slice(0, 2), before);
+  assert.throws(() => f.send(preparation(f, "accept")), /结束/);
+});
+
+test("正式组太难默认收尾，控制度选很稳或留空均可主动采纳降档或延时", () => {
+  for (const [load, feedback, action] of [
+    [10, { stability: "steady" }, "reduce-load"],
+    [2.5, { stability: "steady" }, "extend-rest"],
+    [10, {}, "reduce-load"],
+    [2.5, {}, "extend-rest"],
+  ]) {
+    const f = twoWorkSets();
+    f.log();
+    f.log({ reps: 6, load, feel: "hard", ...feedback });
+    assert.equal(getNextStep(f.session()).phase, "finish");
+    assert.throws(() => f.log({ phase: "work" }), /组次/);
+    const { last, restSeconds, proposal } = nextSetGuidance(f.session());
+    assert.equal(proposal.action, action);
+    f.send(preparation(f, "accept"));
+    assert.equal(getNextStep(f.session()).phase, "work");
+    if (action === "extend-rest") {
+      const deadline = Date.parse(last.at) + (restSeconds + 30) * 1000;
+      assert.equal(f.session().nextSetPreparation.restUntil, deadline);
+      f.send(preparation(f, "accept"));
+      assert.equal(f.session().nextSetPreparation.restUntil, deadline);
+    }
+    f.log({ reps: 6, feel: "hard", stability: "steady" });
+    assert.equal(nextSetGuidance(f.session()), null);
+    assert.deepEqual(replay(f.events), f.state);
+  }
+  for (const feedback of [
+    { stability: "shaky" },
+    { stability: "unsure" },
+    { stability: "steady", pain: "local" },
+  ]) {
+    const f = twoWorkSets();
+    f.log();
+    f.log({ feel: "hard", ...feedback });
+    assert.equal(nextSetGuidance(f.session()), null);
+    assert.equal(getNextStep(f.session()).phase, feedback.pain ? "stopped" : "finish");
+    assert.throws(() => f.send(preparation(f, "accept")));
+  }
+  const f = twoWorkSets();
+  f.log();
+  f.log({ reps: 6, load: 5, feel: "hard", stability: "steady" });
+  f.send(preparation(f, "keep"));
+  assert.equal(getNextStep(f.session()).phase, "finish");
+  assert.throws(() => f.log({ phase: "work" }), /组次/);
+});
+
+test("延时从原截止与操作时刻较晚者计算；重复事件、跳过和换机可回放", () => {
+  const f = twoWorkSets();
+  f.log({ stability: "shaky", feel: "easy" });
+  const { last, proposal, restSeconds } = nextSetGuidance(f.session());
+  assert.equal(proposal.action, "check-form");
+  f.send(preparation(f, "extend"));
+  assert.equal(
+    f.session().nextSetPreparation.restUntil,
+    Date.parse(last.at) + (restSeconds + 30) * 1000,
+  );
+  assert.deepEqual(applyEvent(f.state, f.events.at(-1)), f.state);
+
+  const clock = Date.parse(last.at) + 300_000;
+  const late = makeEvent(
+    preparation(f, "extend"),
+    "after-lock-screen",
+    new Date(clock),
+  );
+  const resumed = replay([...f.events, late]);
+  assert.equal(
+    resumed.sessions[0].nextSetPreparation.restUntil,
+    clock + 30_000,
+  );
+
+  f.send(preparation(f, "ready"));
+  assert.equal(f.session().nextSetPreparation.skipped, true);
+  f.send({
+    type: "confirmExerciseStation",
+    sessionId: f.sessionId,
+    expectedRevision: f.session().revision,
+    switching: true,
+    confirmed: true,
+    station: { ...f.station, id: "另一台" },
+  });
+  assert.equal(nextSetGuidance(f.session()), null);
+  assert.equal(f.session().nextSetPreparation, undefined);
+  assert.deepEqual(replay(f.events), f.state);
+});
+
+test("更正次数保留控制度，回放拒绝非法控制度；减量课与恢复后首次课沿用可控目标", () => {
+  const f = twoWorkSets();
+  f.log();
+  const row = f.log({ reps: 8, load: 5, feel: "easy", stability: "steady" });
+  for (const session of [
+    { ...f.session(), mode: "light" },
+    { ...f.session(), returnedAfterHealthCheck: true },
+  ])
+    assert.equal(nextSetGuidance(session).proposal.action, "keep");
+  const correction = {
+    ...row,
+    type: "correctSet",
+    reps: 6,
+    expectedRevision: f.session().revision,
+  };
+  delete correction.stability;
+  f.send(correction);
+  assert.equal(f.session().sets.at(-1).stability, "steady");
+  assert.throws(
+    () =>
+      f.send({
+        ...correction,
+        expectedRevision: f.session().revision,
+        stability: "invalid",
+      }),
+    /反馈无效/,
+  );
+  assert.throws(() => f.send({ ...row, stability: "shaky" }), /已保存/);
+  assert.deepEqual(replay(f.events), f.state);
+});
 
 for (const [focus, id] of cases) {
   test("版本三从确认方案到实际训练与回访：" + id, () => {

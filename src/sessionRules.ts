@@ -1,11 +1,20 @@
 import { activities, type ActivityId } from "./knowledge.ts";
 import type {
   CoachState,
+  LoggedSet,
   NextStep,
   Reason,
   Session,
   Station,
 } from "./coach.ts";
+
+export function comfortableSet(set: LoggedSet): boolean {
+  return (
+    set.pain === "none" &&
+    (set.feel === "easy" || set.feel === "steady") &&
+    (set.stability === undefined || set.stability === "steady")
+  );
+}
 
 export function sameStationSetup(a: Station, b: Station): boolean {
   return (
@@ -50,7 +59,10 @@ export function mainExercise(session: Session): ActivityId | null {
   return id && Object.hasOwn(activities, id) ? (id as ActivityId) : null;
 }
 
-export function plannedNextStep(session: Session): NextStep {
+export function plannedNextStep(
+  session: Session,
+  previewHardTuning = false,
+): NextStep {
   const rows = session.plannedDay?.items ?? [];
   const timed = rows.find(
     (item) => item.kind === "walk" || item.kind === "cardio",
@@ -105,7 +117,15 @@ export function plannedNextStep(session: Session): NextStep {
   }
   const current = currentStationSets(session);
   const recent = current.at(-1);
-  if (recent?.feel === "hard" || recent?.feel === "unstable")
+  // 控制度可选。太难的正式组在采纳减档或延时后才可继续。
+  const reviewHard =
+    recent?.phase === "work" &&
+    recent.pain === "none" &&
+    (recent.stability === undefined || recent.stability === "steady") &&
+    (previewHardTuning ||
+      (session.nextSetPreparation?.setId === recent.id &&
+        session.nextSetPreparation.decision === "accept"));
+  if ((recent?.feel === "hard" && !reviewHard) || recent?.feel === "unstable")
     return result(
       "finish",
       "这一组已经足够",

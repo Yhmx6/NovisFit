@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
 import { readFile, mkdir } from "node:fs/promises";
 import { createServer } from "node:net";
 import { once } from "node:events";
-import { resolve } from "node:path";
-import { chromium } from "playwright";
+import { launchTestBrowser } from "./test-browser.mjs";
 import { applyEvent, emptyState, makeEvent } from "../src/coach.ts";
 import { createOnboardingDraft } from "../src/planning.ts";
 import { trainingArchive } from "../src/backup.ts";
@@ -138,18 +136,7 @@ try {
       throw Error("本机服务启动失败");
     }),
   ]);
-  const edge =
-    process.env["ProgramFiles(x86)"] &&
-    resolve(
-      process.env["ProgramFiles(x86)"],
-      "Microsoft/Edge/Application/msedge.exe",
-    );
-  const exe =
-    process.env.FIRSTSET_BROWSER ||
-    (!existsSync(chromium.executablePath()) && edge && existsSync(edge)
-      ? edge
-      : undefined);
-  browser = await chromium.launch({ headless: true, executablePath: exe });
+  browser = await launchTestBrowser();
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
     locale: "zh-CN",
@@ -168,6 +155,11 @@ try {
   await page.goto(base + "/#console");
   await page.getByRole("heading", { name: "设置", level: 1 }).waitFor();
   assert.equal(await page.title(), "NovisFit · AI 健身私教");
+  const restStyle = page.getByRole("combobox", { name: "休息陪伴风格" });
+  assert.equal(await restStyle.inputValue(), "encouraging");
+  await restStyle.selectOption("silent");
+  await page.reload();
+  assert.equal(await restStyle.inputValue(), "silent");
   const backup = exampleArchive();
   const file = {
     name: "初练测试.json",
@@ -360,6 +352,7 @@ try {
     .waitFor();
   await page.getByRole("button", { name: "重置测试数据" }).click();
   await page.getByRole("button", { name: "取消", exact: true }).click();
+  assert.equal(await restStyle.inputValue(), "silent");
   await page.getByRole("button", { name: "重置测试数据" }).click();
   await page.getByRole("button", { name: "确认重置并重新建档" }).click();
   await page.getByRole("heading", { name: "先了解你的身体状况" }).waitFor();
@@ -372,6 +365,9 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(foreign, []);
   checked("离线冷刷新、重置与回到建档，整个流程零对外请求和页面错误");
+  await page.getByRole("banner").getByRole("button", { name: "设置", exact: true }).click();
+  assert.equal(await restStyle.inputValue(), "encouraging");
+  checked("休息陪伴风格跨刷新保留，确认重置后恢复温和鼓励");
 } catch (error) {
   if (page) {
     await mkdir("test-results", { recursive: true });

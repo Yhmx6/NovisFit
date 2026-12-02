@@ -1357,7 +1357,8 @@ summary {
   .toast {
     bottom: 74px;
     max-width: 92vw;
-    white-space: nowrap;
+    width: max-content;
+    overflow-wrap: anywhere;
   }
   .dialog-inner {
     padding: 19px;

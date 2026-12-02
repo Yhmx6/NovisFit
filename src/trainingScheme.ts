@@ -5,7 +5,7 @@ import {
   type EquipmentId,
 } from "./knowledge.ts";
 import type { CoachState, Session, Station } from "./coach.ts";
-import { hasMixedStationSets, sameStationSetup } from "./sessionRules.ts";
+import { comfortableSet, hasMixedStationSets, sameStationSetup } from "./sessionRules.ts";
 import type {
   GoalFocus,
   OnboardingDraft,
@@ -818,9 +818,7 @@ function comfortable(session: Session, date: string) {
     session.recovery.day > session.day &&
     session.recovery.day <= date &&
     session.sets.length > 0 &&
-    session.sets.every(
-      (r) => r.pain === "none" && (r.feel === "easy" || r.feel === "steady"),
-    )
+    session.sets.every(comfortableSet)
   );
 }
 export function removePlannedProgression(lesson: PlannedDay): PlannedDay {

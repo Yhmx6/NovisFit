@@ -32,6 +32,7 @@ export const feedback = {
   steady: "合适",
   hard: "太难",
   unstable: "不稳定",
+  unsure: "说不准",
 };
 export const feelings = {
   good: "和平时差不多",

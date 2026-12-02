@@ -1,4 +1,10 @@
-import { useState, type FormEvent } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from "react";
 import { Check, OctagonPause } from "lucide-react";
 import {
   activities,
@@ -20,6 +26,10 @@ import {
   type Unit,
 } from "./coach";
 import { currentStationSets, mainExercise } from "./sessionRules";
+import { nextSetGuidance } from "./setPreparation";
+import type { SetStability, SetTuningProposal } from "./setTuning";
+import { restCompanion } from "./restCompanion";
+import { readCompanionStyle } from "./restPreferences";
 import { sessionEquipmentOptions } from "./planning";
 import { postureCuesFor } from "./intakePreferences";
 import { feedback, phases, uniqueId } from "./common";
@@ -243,17 +253,118 @@ function EquipmentCheck({
   );
 }
 
+const controlChoices: Record<SetStability, string> = {
+  steady: "很稳",
+  shaky: "有点晃",
+  unsure: "说不准",
+};
+
+function suggestedTargets(proposal: SetTuningProposal, unit: Unit) {
+  const parts: string[] = [];
+  if (proposal.suggestedLoad !== undefined)
+    parts.push(proposal.suggestedLoad + " " + (unit === "level" ? "档" : unit));
+  if (proposal.suggestedReps !== undefined)
+    parts.push(proposal.suggestedReps + " 次");
+  return parts.join(" · ");
+}
+
+function TuningCard({
+  proposal,
+  targets,
+  decision,
+  pending,
+  onChoose,
+  acceptRef,
+}: {
+  proposal: SetTuningProposal;
+  targets: string;
+  decision?: "accept" | "keep";
+  pending: boolean;
+  onChoose: (decision: "accept" | "keep") => void;
+  acceptRef: RefObject<HTMLButtonElement | null>;
+}) {
+  return (
+    <section className="set-tuning" aria-label="NovisFit 下组微调建议">
+      <p className="tuning-label">NovisFit 下组微调建议</p>
+      {decision === "keep" ? (
+        <p role="status">下组保留原目标。</p>
+      ) : (
+        <>
+          <h4>{proposal.headline}</h4>
+          <p>{proposal.reason}</p>
+          {(targets || proposal.extraRestSeconds) && (
+            <p className="tuning-target">
+              {targets && "建议目标　" + targets}
+              {proposal.extraRestSeconds &&
+                "额外休息　" + proposal.extraRestSeconds + " 秒"}
+            </p>
+          )}
+          {decision === "accept" ? (
+            <p role="status">已采用。做完后请按实际情况记录。</p>
+          ) : (
+            <div className="tuning-actions">
+              <button
+                ref={acceptRef}
+                type="button"
+                className="primary"
+                disabled={pending}
+                onClick={() => onChoose("accept")}
+              >
+                采用建议
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                disabled={pending}
+                onClick={() => onChoose("keep")}
+              >
+                保持原目标
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 function ActualSetForm({
   session,
   save,
   pending,
+  adopted,
+  amountRef,
 }: {
   session: Session;
   pending: boolean;
   save: (cmd: CoachCommand) => Promise<boolean>;
+  adopted?: SetTuningProposal;
+  amountRef: RefObject<HTMLInputElement | null>;
 }) {
   const [feel, setFeel] = useState<Feel | null>(null);
+  const [stability, setStability] = useState<SetStability>();
   const [loadUnknown, setUnknown] = useState(false);
+  const loadRef = useRef<HTMLInputElement>(null);
+  const suggestedReps = adopted?.suggestedReps;
+  const suggestedLoad = adopted?.suggestedLoad;
+  const previousTarget = useRef<{ reps?: number; load?: number }>({});
+  // 仅在采用时填入数值，休息计时或切换风格不会覆盖之后的手输。
+  useLayoutEffect(() => {
+    const amount = amountRef.current,
+      load = loadRef.current;
+    if (amount && suggestedReps !== undefined)
+      amount.value = String(suggestedReps);
+    else if (amount?.value === String(previousTarget.current.reps))
+      amount.value = "";
+    if (load) {
+      if (suggestedLoad !== undefined) {
+        setUnknown(false);
+        load.value = String(suggestedLoad);
+      } else if (load.value === String(previousTarget.current.load))
+        load.value = "";
+    }
+    previousTarget.current = { reps: suggestedReps, load: suggestedLoad };
+  }, [amountRef, suggestedReps, suggestedLoad]);
   const station = session.station!;
   const card = activities[mainExercise(session)!];
   const timedLabel = timedActivityLabel(station.exerciseId);
@@ -273,6 +384,7 @@ function ActualSetForm({
       expectedRevision: session.revision,
       phase: next.phase,
       feel,
+      ...(!timed && stability ? { stability } : {}),
       pain: "none",
       reps: timed ? 0 : Number(data.get("amount")),
       load: weighted && !loadUnknown ? Number(data.get("load")) : null,
@@ -281,7 +393,7 @@ function ActualSetForm({
     });
   }
   return (
-    <form className="formstack" onSubmit={submit}>
+    <form className="formstack actual-set-form" onSubmit={submit}>
       <h3>
         {timed
           ? "记录这次" + timedLabel
@@ -307,6 +419,7 @@ function ActualSetForm({
         <input
           type="number"
           name="amount"
+          ref={amountRef}
           required
           min={timed ? "0.1" : "1"}
           max={timed ? 1440 : 1000}
@@ -325,6 +438,7 @@ function ActualSetForm({
             <input
               type="number"
               name="load"
+              ref={loadRef}
               required={!loadUnknown}
               disabled={loadUnknown}
               min="0.01"
@@ -348,6 +462,28 @@ function ActualSetForm({
         value={feel}
         onChange={setFeel}
       />
+      {!timed && (
+        <fieldset aria-label="动作控制度">
+          <legend>
+            动作控制度 <small className="muted">选填</small>
+          </legend>
+          <div className="chips">
+            {(Object.keys(controlChoices) as SetStability[]).map((choice) => (
+              <button
+                key={choice}
+                type="button"
+                aria-pressed={stability === choice}
+                className={stability === choice ? "selected" : ""}
+                onClick={() =>
+                  setStability(stability === choice ? undefined : choice)
+                }
+              >
+                {controlChoices[choice]}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
       <button className="primary" disabled={!feel || pending}>
         保存实绩
       </button>
@@ -366,29 +502,89 @@ export function PlannedSession({
   const [showReplace, setReplace] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [replacement, setReplacement] = useState<ActivityId | null>(null);
+  const amountRef = useRef<HTMLInputElement>(null);
+  const acceptRef = useRef<HTMLButtonElement>(null);
+  const formGuideRef = useRef<HTMLDetailsElement>(null);
+  const breakRef = useRef<HTMLDivElement>(null);
   const id = mainExercise(session),
     card = id ? activities[id] : null;
   const warmup = walkWarmupTarget(session, state);
   const station = session.station;
-  const recentStation = [...state.sessions].reverse().find(
-    (previous) => previous.day <= session.day && previous.station?.exerciseId === id,
-  )?.station ?? undefined;
+  const recentStation =
+    [...state.sessions]
+      .reverse()
+      .find(
+        (previous) =>
+          previous.day <= session.day && previous.station?.exerciseId === id,
+      )?.station ?? undefined;
   const next = getNextStep(session, state);
   const readiness = id ? stationReadiness(state, id, session.day) : null;
   const confirmedProfile = state.plan?.input ?? state.profile;
-  const postureCues = id ? postureCuesFor(confirmedProfile?.postureConcerns, id) : [];
-  const last = currentStationSets(session).at(-1),
-    planItems = session.plannedDay?.items ?? [];
-  const rest = last
-    ? (planItems.find((item) => item.kind === last.phase)?.restSeconds ?? 0)
+  const postureCues = id
+    ? postureCuesFor(confirmedProfile?.postureConcerns, id)
+    : [];
+  const last = currentStationSets(session).at(-1);
+  const guidance = nextSetGuidance(session);
+  const preparation =
+    guidance?.last.id === session.nextSetPreparation?.setId
+      ? session.nextSetPreparation
+      : undefined;
+  const adopted =
+    preparation?.decision === "accept" ? guidance?.proposal : undefined;
+  const restUntil = guidance
+    ? (preparation?.restUntil ??
+      Date.parse(guidance.last.at) + guidance.restSeconds * 1000)
     : 0;
+  const targets =
+    guidance && station
+      ? suggestedTargets(guidance.proposal, station.unit)
+      : "";
+  const waitingForDecision =
+    next.phase === "finish" && !!guidance && !preparation?.decision;
+  const range = guidance?.next.targetReps;
+  const preview = range ? range.join("–") + " 次" : next.title;
+  async function prepare(choice: "accept" | "keep" | "extend" | "ready") {
+    if (!guidance) return;
+    const ok = await save({
+      type: "prepareNextSet",
+      sessionId: session.id,
+      setId: guidance.last.id,
+      expectedRevision: session.revision,
+      choice,
+    });
+    if (!ok) return;
+    if (choice === "ready") {
+      requestAnimationFrame(() =>
+        (amountRef.current ?? acceptRef.current)?.focus(),
+      );
+    } else if (
+      choice === "accept" &&
+      guidance.proposal.action === "check-form"
+    ) {
+      requestAnimationFrame(() =>
+        formGuideRef.current?.querySelector("summary")?.focus(),
+      );
+    }
+  }
   async function save(cmd: CoachCommand) {
     if (pending) return false;
     setPending(true);
     try {
       const saved = await run(cmd);
       if (!saved) return false;
-      if (cmd.type === "finish" || cmd.type === "stop") done();
+      if (cmd.type === "set")
+        requestAnimationFrame(() => breakRef.current?.focus());
+      if (cmd.type === "finish" || cmd.type === "stop") {
+        const closed = saved.sessions.find((s) => s.id === session.id);
+        const lastSet = closed?.sets.at(-1);
+        if (closed?.status === "stopped") done(getNextStep(closed).message);
+        else
+          done(
+            closed && lastSet
+              ? restCompanion(readCompanionStyle(), closed, lastSet.id)?.message
+              : undefined,
+          );
+      }
       if (
         cmd.type === "replaceSessionWithWalk" ||
         cmd.type === "replacePlannedActivity"
@@ -692,7 +888,11 @@ export function PlannedSession({
             {id === "walk" ? "按舒服的速度轻松走，能交谈就好。" : card.intro}
           </p>
           {card.steps.length > 0 && (
-            <details className="explain" open={!last}>
+            <details
+              className="explain"
+              ref={formGuideRef}
+              open={!last || adopted?.action === "check-form"}
+            >
               <summary>怎么做</summary>
               <ol className="steptext">
                 {card.steps.map((step) => (
@@ -703,7 +903,9 @@ export function PlannedSession({
                 <>
                   <h4>按你关注的体态自检</h4>
                   <ul className="steptext">
-                    {postureCues.map((cue) => <li key={cue}>{cue}</li>)}
+                    {postureCues.map((cue) => (
+                      <li key={cue}>{cue}</li>
+                    ))}
                   </ul>
                 </>
               )}
@@ -737,8 +939,38 @@ export function PlannedSession({
               · {feedback[last.feel]}
             </p>
           )}
-          {rest > 0 && last && next.phase !== "finish" && (
-            <RestClock until={Date.parse(last.at) + rest * 1000} />
+          {guidance && (next.phase !== "finish" || waitingForDecision) && (
+            <div className="set-break" ref={breakRef} tabIndex={-1}>
+              {(guidance.restSeconds > 0 || !!preparation?.restUntil) && (
+                <RestClock
+                  key={guidance.last.id}
+                  until={restUntil}
+                  companion={{
+                    session,
+                    set: guidance.last,
+                    nextTarget: waitingForDecision
+                      ? "可先收尾，也可采用下方调整后继续。"
+                      : adopted && targets
+                        ? targets
+                        : preview,
+                    durationSeconds:
+                      (restUntil - Date.parse(guidance.last.at)) / 1000,
+                    skipped: preparation?.skipped ?? false,
+                    pending,
+                    onExtend: () => void prepare("extend"),
+                    onReady: () => void prepare("ready"),
+                  }}
+                />
+              )}
+              <TuningCard
+                proposal={guidance.proposal}
+                targets={targets}
+                decision={preparation?.decision}
+                pending={pending}
+                onChoose={prepare}
+                acceptRef={acceptRef}
+              />
+            </div>
           )}
           {lastComparable && (
             <details>
@@ -757,7 +989,7 @@ export function PlannedSession({
               </p>
             </details>
           )}
-          {accepted && (
+          {!last && accepted && (
             <p className="softnote">
               你曾采纳这台机器的建议 {accepted.to}{" "}
               {station.unit === "level" ? "档" : station.unit}
@@ -770,9 +1002,11 @@ export function PlannedSession({
               session={session}
               pending={pending}
               save={save}
+              adopted={adopted}
+              amountRef={amountRef}
             />
           )}
-          {next.phase === "finish" && (
+          {next.phase === "finish" && !waitingForDecision && (
             <p role="status">
               {next.title}。{next.message}
             </p>
@@ -841,7 +1075,7 @@ export function PlannedSession({
           </button>
         </details>
       )}
-      <button className="dangertext" onClick={() => setStop(true)}>
+      <button className="dangertext session-stop" onClick={() => setStop(true)}>
         疼痛或不舒服
       </button>
     </div>

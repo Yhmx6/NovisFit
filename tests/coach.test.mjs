@@ -402,6 +402,20 @@ test("正式组之间可隔一次舒适的纯试做课；含不适或缺少正�
       : e,
   );
   assert.deepEqual(proposals(replay(adverse)), []);
+  for (const feedback of [
+    { feel: "unsure" },
+    { stability: "shaky" },
+    { stability: "unsure" },
+  ]) {
+    for (const sessionId of ["practice", "second"]) {
+      const uncertain = relevant.map((event) =>
+        event.command.type === "set" && event.command.sessionId === sessionId
+          ? { ...event, command: { ...event.command, ...feedback } }
+          : event,
+      );
+      assert.deepEqual(proposals(replay(uncertain)), []);
+    }
+  }
   const painful = relevant.map((e) =>
     e.command.type === "set" &&
     e.command.sessionId === "practice" &&

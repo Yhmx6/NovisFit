@@ -1,5 +1,7 @@
 /** 训练事实由用户提交。所有规则只读取传入状态和事件，不读取系统时钟或外部模型。 */
-import { adjustmentReasons, currentStationSets, hasMixedStationSets, mainExercise, matchesActivity, needsReturnCheck, plannedNextStep, sameStationSetup } from "./sessionRules.ts";
+import { adjustmentReasons, comfortableSet, currentStationSets, hasMixedStationSets, mainExercise, matchesActivity, needsReturnCheck, plannedNextStep, sameStationSetup } from "./sessionRules.ts";
+import { prepareNextSet } from "./setPreparation.ts";
+import type { SetStability } from "./setTuning.ts";
 import type { ActivityId } from "./knowledge.ts";
 import { checkSelfAssessment, copySelfAssessment, type SelfAssessment } from "./intakePreferences.ts";
 export { needsReturnCheck, sameStationSetup } from "./sessionRules.ts";
@@ -36,7 +38,7 @@ import {
   type RecordMeasurement,
 } from "./measurements.ts";
 export type Unit = "kg" | "lb" | "level" | "none";
-export type Feel = "easy" | "steady" | "hard" | "unstable";
+export type Feel = "easy" | "steady" | "hard" | "unstable" | "unsure";
 export type Pain = "none" | "local" | "urgent";
 export type RecoveryFeeling = "good" | "sore" | "pain" | "unwell";
 export type Reason = "time" | "sleep" | "fatigue" | "illness" | "pain";
@@ -64,6 +66,7 @@ export interface SetInput {
   reps: number;
   load: number | null;
   feel: Feel;
+  stability?: SetStability;
   pain: Pain;
   /** 步行按分钟记录。此时 reps=0、load=null，步行不参与重量进阶。 */
   minutes?: number;
@@ -92,6 +95,12 @@ export interface Session {
   status: "active" | "finished" | "stopped";
   station: Station | null;
   sets: LoggedSet[];
+  nextSetPreparation?: {
+    setId: string;
+    decision?: "accept" | "keep";
+    restUntil?: number;
+    skipped?: boolean;
+  };
   /** 用户明确完成的独立步行热身，不占用本堂主动作或正式组。 */
   walkWarmupMinutes?: number;
   /** 记录本堂开始或改排后的时间预算，旧档案可从当日计划回退。 */
@@ -179,6 +188,7 @@ export type CoachCommand =
   | { type: "replaceSessionWithWalk"; sessionId: string; confirmed: true; expectedRevision: string }
   | { type: "replacePlannedActivity"; sessionId: string; activityId:ActivityId; confirmed:true; expectedRevision:string }
   | { type: "completeWalkWarmup"; sessionId: string; minutes: number }
+  | { type: "prepareNextSet"; sessionId: string; setId: string; expectedRevision: string; choice: "accept" | "keep" | "extend" | "ready" }
   | { type: "station"; sessionId: string; station: Station }
   | ({
       type: "set" | "correctSet";
@@ -635,9 +645,7 @@ function qualifyingLoad(session: Session): number | null {
     return null;
   if (
     !session.sets.some((s) => s.phase === "trial") ||
-    session.sets.some(
-      (s) => s.pain !== "none" || s.feel === "unstable" || s.feel === "hard",
-    )
+    !session.sets.every(comfortableSet)
   )
     return null;
   const sets = session.sets.filter((s) => s.phase === "work");
@@ -665,10 +673,7 @@ export function proposals(
   for (const session of state.sessions) {
     if (!session.station || session.status === "active") continue;
     const onlyPreparation = !session.sets.some((set) => set.phase === "work");
-    const preparationWasComfortable = session.sets.every(
-      (set) =>
-        set.pain === "none" && (set.feel === "easy" || set.feel === "steady"),
-    );
+    const preparationWasComfortable = session.sets.every(comfortableSet);
     // 只熟悉机器的课保留在日志和回访中。出现不适或正式组未达标的课中断进阶依据。
     if (
       onlyPreparation &&
@@ -722,6 +727,13 @@ export function proposals(
   return result;
 }
 
+function clearSetPreparation(session: Session): Session {
+  if (!session.nextSetPreparation) return session;
+  const updated = { ...session };
+  delete updated.nextSetPreparation;
+  return updated;
+}
+
 function setInput(cmd: SetInput, station: Station, version?: 3): SetInput {
   check(
     !cmd.expectedStationId || cmd.expectedStationId === station.id,
@@ -729,7 +741,8 @@ function setInput(cmd: SetInput, station: Station, version?: 3): SetInput {
   );
   check(
     ["warmup", "trial", "work"].includes(cmd.phase) &&
-      ["easy", "steady", "hard", "unstable"].includes(cmd.feel) &&
+      ["easy", "steady", "hard", "unstable", "unsure"].includes(cmd.feel) &&
+      (cmd.stability === undefined || ["steady", "shaky", "unsure"].includes(cmd.stability)) &&
       ["none", "local", "urgent"].includes(cmd.pain),
     "训练反馈无效。",
   );
@@ -771,6 +784,7 @@ function setInput(cmd: SetInput, station: Station, version?: 3): SetInput {
     reps: cmd.reps,
     load: cmd.load,
     feel: cmd.feel,
+    ...(cmd.stability === undefined ? {} : { stability: cmd.stability }),
     pain: cmd.pain,
     ...(cmd.minutes === undefined ? {} : { minutes: cmd.minutes }),
   };
@@ -919,7 +933,7 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
         next.sessions = state.sessions.map((session) =>
           session.status === "active"
             ? {
-                ...session,
+                ...clearSetPreparation(session),
                 status: "stopped",
                 stoppedFor: "screening",
                 endedDay: event.localDay,
@@ -1028,8 +1042,9 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
         },
       ];
       const plan = dayPlan(next, c.day);
-      next.sessions = state.sessions.map((s) => {
-        if (s.day !== c.day || s.status !== "active") return s;
+      next.sessions = state.sessions.map((original) => {
+        if (original.day !== c.day || original.status !== "active") return original;
+        const s = clearSetPreparation(original);
         if (s.executionVersion === 3 && c.skip && !healthHold && !next.changes.some(change => change.day === c.day && (change.reason === "illness" || change.reason === "pain")))
           return {...s, status:"finished", skipped:true, endedDay:event.localDay, revision:event.id};
         if (plan.mode === "rest")
@@ -1241,6 +1256,9 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
       feeling: c.feeling,
       ...(c.medicallyCleared ? { medicallyCleared: true } : {}),
     };
+  } else if (c.type === "prepareNextSet") {
+    check(dayPlan(state, event.localDay).canStart, "当前身体情况需要先暂停训练。");
+    s.nextSetPreparation = prepareNextSet(s, c, event.at);
   } else if (c.type === "set" || c.type === "correctSet") {
     const existing = s.sets.findIndex((set) => set.id === c.setId);
     check(s.station && c.setId.trim(), "请先确认器械或徒手动作。");
@@ -1254,6 +1272,7 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
           previous.reps === input.reps &&
           previous.minutes === input.minutes &&
           previous.pain === input.pain &&
+          previous.stability === input.stability &&
           previous.feel === input.feel,
         "该组已保存，如需修改请使用更正。",
       );
@@ -1284,10 +1303,14 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
     }
     const row: LoggedSet = {
       ...input,
+      ...(c.type === "correctSet" && input.stability === undefined && s.sets[existing].stability !== undefined
+        ? {stability: s.sets[existing].stability}
+        : {}),
       id: c.setId,
       at: existing < 0 ? event.at : s.sets[existing].at,
       ...(s.executionVersion === 3 ? {station:{...setStation}} : {}),
     };
+    delete s.nextSetPreparation;
     s.sets =
       existing < 0
         ? [...s.sets, row]
@@ -1338,6 +1361,7 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
           c.switching === true && s.station && (plannedNextStep(s).phase === "work" || !currentStationSets(s).length) &&
           (s.station.kind === "machine" || s.station.kind === "freeweight"),
           "已有记录，不能把原组移到另一台机器。请核对能否换机，已完成或动作不稳时请先收尾。");
+        delete s.nextSetPreparation;
         const previous=s.station;
         s.sets=s.sets.map(row=>row.station ? row : {...row,station:{...previous}});
       }
@@ -1357,13 +1381,14 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
       s.endedDay = event.localDay;
     }
   }
+  if (s.status !== "active") delete s.nextSetPreparation;
   s.revision = event.id;
   next.sessions = state.sessions.map((v, index) => (i === index ? s : v));
   if (urgentNeedsClearance(s, event.localDay)) {
     next.sessions = next.sessions.map((active) =>
       active.status === "active"
         ? {
-            ...active,
+            ...clearSetPreparation(active),
             status: "stopped",
             stoppedFor: "priorUrgent",
             endedDay: event.localDay,
@@ -1385,7 +1410,7 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
           ? adaptPlannedDay(active.plannedDay, budget, true)
           : null;
         return {
-          ...active,
+          ...clearSetPreparation(active),
           mode: "light",
           budgetMinutes: budget,
           ...(lesson ? { plannedDay: lesson } : {}),
@@ -1399,7 +1424,7 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
         active.station?.exerciseId === s.station?.exerciseId
       ) {
         return {
-          ...active,
+          ...clearSetPreparation(active),
           status: "stopped",
           stoppedFor: c.feeling === "unwell" ? "illness" : "local",
           endedDay: event.localDay,

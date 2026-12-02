@@ -1,4 +1,5 @@
 import { applyEvent, emptyState, makeEvent, replay } from "./coach.ts";
+import { resetRestPreferences } from "./restPreferences.ts";
 import {
   compareArchive,
   stableValue,
@@ -355,6 +356,7 @@ export async function resetCoach(
       finish({ ...emptyState(), storageGeneration: next });
     },
   );
+  resetRestPreferences();
   broadcast("reset");
   return state;
 }

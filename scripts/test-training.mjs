@@ -1,6 +1,6 @@
 // npm run build 后运行 node --experimental-strip-types scripts/test-training.mjs。使用独立端口和临时浏览器档案。
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
+import { launchTestBrowser } from "./test-browser.mjs";
 import { preview } from "vite";
 import { setTimeout as delay } from "node:timers/promises";
 import { makeEvent, replay } from "../src/coach.ts";
@@ -171,6 +171,9 @@ async function clickDayFollow(p, feeling) {
   await box.getByRole("radio", { name: feeling }).check();
   await box.getByRole("button", { name: "保存回访" }).click();
 }
+const countdown = (seconds) =>
+  "休息倒计时 " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+
 async function everyday(b) {
   const filter = process.argv[2];
   for (const [i, [focus, id]] of cases.entries()) {
@@ -266,6 +269,145 @@ async function everyday(b) {
   }
 }
 
+async function verifyGuidedRest(browser) {
+  const { ctx, p, errors } = await prepare(browser, "strength", "chest-press", 320, {
+    machineExperience: "independent",
+    intensityPreference: "moderate",
+  });
+  try {
+    const box = await begin(p);
+    await box.getByText("记录本机的相邻档差（选填）", { exact: true }).click();
+    await box.getByLabel("相邻两档相差多少").fill("2.5");
+    await bind(box);
+    await box.getByRole("button", { name: "很稳", exact: true }).click();
+    await log(box, 4, 5, "轻松");
+    await untilCount(p, 1);
+    const initial = (await getState(p)).sessions.at(-1);
+    const [trial] = initial.sets;
+    assert.equal(trial.stability, "steady");
+    const work = initial.plannedDay.items.find((item) => item.kind === "work");
+    assert.equal(initial.workGoal, 2);
+
+    const rest = box.getByRole("region", { name: "组间休息" });
+    const proposal = box.getByRole("region", { name: "NovisFit 下组微调建议" });
+    const accept = proposal.getByRole("button", { name: "采用建议", exact: true });
+    const style = rest.getByRole("combobox", { name: "休息陪伴风格" });
+    const copy = rest.locator(".rest-companion-copy");
+    const amount = box.locator("input[name=amount]");
+    const load = box.locator("input[name=load]");
+    assert.equal(await style.inputValue(), "encouraging");
+    await copy.waitFor();
+    const encouraging = await copy.innerText();
+    assert.match(encouraging, /第 1 组/);
+    assert.match(encouraging, /4 次/);
+    assert.match(encouraging, /5 kg/);
+    assert.equal(await rest.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= innerWidth && element.scrollWidth <= element.clientWidth;
+    }), true, "320px 下休息卡应完全可见且无横向溢出");
+    for (const control of [
+      style, rest.getByRole("button", { name: "+30 秒" }),
+      rest.getByRole("button", { name: "准备好了" }), accept,
+      proposal.getByRole("button", { name: "保持原目标" }),
+      box.getByRole("button", { name: "很稳", exact: true }),
+    ]) {
+      const bounds = await control.boundingBox();
+      assert.ok(bounds && bounds.height >= 44 && bounds.width >= 44, "单手操作控件至少 44 × 44px");
+    }
+    await style.selectOption("concise");
+    assert.notEqual(await copy.innerText(), encouraging);
+    await style.selectOption("silent");
+    await copy.waitFor({ state: "hidden" });
+    const originalInputs = [await amount.inputValue(), await load.inputValue()];
+    await proposal.getByRole("button", { name: "保持原目标" }).click();
+    await proposal.getByRole("status").waitFor();
+    assert.deepEqual([await amount.inputValue(), await load.inputValue()], originalInputs);
+
+    // 浏览器使用固定日期，前进 15 秒模拟锁屏，再以已缓存的页面恢复。
+    const baseline = initial.plannedDay.items.find((item) => item.kind === "trial").restSeconds;
+    await rest.getByText(countdown(baseline), { exact: true }).waitFor();
+    await rest.getByRole("button", { name: "+30 秒", exact: true }).click();
+    await rest.getByText(countdown(baseline + 30), { exact: true }).waitFor();
+    await p.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 60000 });
+    await ctx.setOffline(true);
+    await p.clock.setFixedTime(new Date(Date.parse(trial.at) + 15000));
+    await p.reload();
+    await p.getByRole("button", { name: "继续训练", exact: true }).click();
+    await rest.getByText(countdown(baseline + 15), { exact: true }).waitFor();
+    assert.equal(await accept.count(), 0);
+    assert.equal(await style.inputValue(), "silent");
+    assert.equal(await copy.count(), 0);
+    await style.selectOption("encouraging");
+    await copy.waitFor();
+    await rest.getByRole("button", { name: "准备好了", exact: true }).click();
+    await box.locator("input[name=amount]:focus").waitFor();
+    assert.deepEqual((await getState(p)).sessions.at(-1).sets, [trial]);
+
+    const target = work.reps[1];
+    await box.getByRole("button", { name: "很稳", exact: true }).click();
+    await log(box, target, 5, "轻松");
+    await untilCount(p, 2);
+    const previous = (await getState(p)).sessions.at(-1).sets;
+    await accept.click();
+    await proposal.getByRole("status").waitFor();
+    assert.equal(await load.inputValue(), "7.5");
+    assert.equal(await amount.inputValue(), String(work.reps[0]));
+    await p.reload();
+    await p.getByRole("button", { name: "继续训练", exact: true }).click();
+    assert.equal(await load.inputValue(), "7.5");
+    assert.equal(await accept.count(), 0);
+    assert.deepEqual((await getState(p)).sessions.at(-1).sets, previous);
+    await log(box, target - 1, 5);
+    await untilCount(p, 3);
+    const finished = (await getState(p)).sessions.at(-1).sets;
+    assert.deepEqual(finished.slice(0, 2), previous);
+    assert.equal(finished[2].reps, target - 1);
+    assert.equal(finished[2].load, 5);
+    assert.deepEqual(errors, []);
+    console.log("通过 · 逐组控制度与手动实绩、建议采纳与保留、休息风格与延时、断网恢复和跳过休息");
+  } finally {
+    await ctx.close();
+  }
+}
+
+async function verifyHardSet(browser) {
+  const { p, ctx, errors } = await prepare(browser, "strength", "chest-press", 320, {
+    machineExperience: "independent",
+    intensityPreference: "moderate",
+  });
+  try {
+    const box = await begin(p);
+    await bind(box);
+    await log(box, 4, 5);
+    await untilCount(p, 1);
+    await log(box, 6, 5, "太难");
+    await untilCount(p, 2);
+    const before = (await getState(p)).sessions.at(-1);
+    assert.equal(before.sets[1].stability, undefined);
+    const restSeconds = before.plannedDay.items.find((item) => item.kind === "work").restSeconds;
+    const rest = box.getByRole("region", { name: "组间休息" });
+    const proposal = box.getByRole("region", { name: "NovisFit 下组微调建议" });
+    const amount = box.locator("input[name=amount]");
+    await proposal.getByRole("heading", { name: /休息 30 秒/ }).waitFor();
+    assert.equal(await amount.count(), 0);
+    assert.equal(await box.getByRole("button", { name: "结束本次训练" }).isEnabled(), true);
+    await rest.getByText(countdown(restSeconds), { exact: true }).waitFor();
+    await proposal.getByRole("button", { name: "采用建议" }).click();
+    await rest.getByText(countdown(restSeconds + 30), { exact: true }).waitFor();
+    await amount.waitFor();
+    assert.deepEqual((await getState(p)).sessions.at(-1).sets, before.sets);
+    await log(box, 5, 3);
+    await untilCount(p, 3);
+    const finalSets = (await getState(p)).sessions.at(-1).sets;
+    assert.equal(finalSets[2].reps, 5);
+    assert.equal(finalSets[2].load, 3);
+    assert.deepEqual(errors, []);
+    console.log("通过 · 正式组反馈太难时可直接收尾，主动采纳后延时 30 秒并记录下一组");
+  } finally {
+    await ctx.close();
+  }
+}
+
 async function otherSituations(browser) {
   const { ctx, p, errors } = await prepare(
     browser,
@@ -317,7 +459,12 @@ async function otherSituations(browser) {
     await bind(box);
     await log(box, 3, 5);
     await untilCount(p, 1);
+    await box.getByRole("region", { name: "组间休息" }).locator(".rest-companion-copy").waitFor();
+    await box.getByRole("region", { name: "NovisFit 下组微调建议" }).waitFor();
     await box.getByRole("button", { name: "疼痛或不舒服" }).click();
+    assert.equal(await box.getByRole("region", { name: "组间休息" }).count(), 0);
+    assert.equal(await box.locator(".rest-companion-copy").count(), 0);
+    assert.equal(await box.getByRole("button", { name: "采用建议" }).count(), 0);
     await box.getByRole("button", { name: "有局部疼痛，停止这次训练" }).click();
     await box.waitFor({ state: "hidden" });
     assert.equal((await getState(p)).sessions.at(-1).stoppedFor, "local");
@@ -532,16 +679,15 @@ const server = await preview({
 let browser;
 try {
   root = "http://127.0.0.1:" + server.httpServer.address().port;
-  browser = await chromium.launch({
-    headless: true,
-    ...(process.env.FIRSTSET_BROWSER
-      ? { executablePath: process.env.FIRSTSET_BROWSER }
-      : {}),
-  });
+  browser = await launchTestBrowser();
   if (process.argv[2] === "offline") await offlinePictures(browser);
   else if (process.argv[2] !== "changes") await everyday(browser);
   if (!process.argv[2] || ["all", "changes"].includes(process.argv[2]))
     await otherSituations(browser);
+  if (!process.argv[2] || ["all", "tuning"].includes(process.argv[2])) {
+    await verifyGuidedRest(browser);
+    await verifyHardSet(browser);
+  }
 } finally {
   await browser?.close();
   await server.close();

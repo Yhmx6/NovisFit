@@ -47,3 +47,53 @@
 .station-field small {
   color: var(--muted);
 }
+.set-break {
+  display: grid;
+  gap: 12px;
+}
+.formstack .session-stop {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  min-height: 44px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.set-tuning {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--green);
+  border-radius: 8px;
+  background: var(--paper);
+}
+.set-tuning > p,
+.set-tuning > h4 {
+  margin: 0;
+}
+.set-tuning h4 {
+  font-size: 1.1rem;
+  color: var(--green);
+}
+.tuning-label {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.tuning-target {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.tuning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tuning-actions button,
+.actual-set-form .chips button {
+  min-height: 44px;
+}
+.tuning-actions button {
+  flex: 1 1 7rem;
+}

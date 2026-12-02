@@ -66,6 +66,7 @@ const knownCommands: Record<CoachCommand["type"], true> = {
   replacePlannedActivity: true,
   completeWalkWarmup: true,
   set: true,
+  prepareNextSet: true,
   correctSet: true,
   stop: true,
   finish: true,

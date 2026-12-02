@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright";
+import { launchTestBrowser } from "./test-browser.mjs";
 import { preview } from "vite";
 
 // 运行前先 npm run build。所有档案均在新建的无痕上下文中；固定日期用于验证跨周期与回访。
@@ -14,20 +14,6 @@ assert(
 );
 const artifactDir = process.env.FIRSTSET_TEST_SCREENSHOTS;
 if (artifactDir) await mkdir(artifactDir, { recursive: true });
-const edge =
-  process.env["ProgramFiles(x86)"] &&
-  join(
-    process.env["ProgramFiles(x86)"],
-    "Microsoft",
-    "Edge",
-    "Application",
-    "msedge.exe",
-  );
-const executable =
-  process.env.FIRSTSET_BROWSER ||
-  (!existsSync(chromium.executablePath()) && edge && existsSync(edge)
-    ? edge
-    : undefined);
 const app = await preview({
   root: project,
   preview: { host: "127.0.0.1", port: 0 },
@@ -693,10 +679,7 @@ async function verifyRenewal() {
   console.log("通过 · 到期周期回顾，续订时手动采纳建议并重选星期");
 }
 try {
-  browser = await chromium.launch({
-    headless: true,
-    executablePath: executable,
-  });
+  browser = await launchTestBrowser();
   const draft = await verifyPlanAndEquipment();
   await verifySafety();
   await verifySchemeGoalAndLibrary();

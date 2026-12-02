@@ -8,6 +8,7 @@ import {
 import { scheduleItems } from "./calendarExport";
 import type { CoachState } from "./coach";
 import { assessProfile } from "./profileAssessment";
+import { CompanionStyleSetting } from "./SessionInputs";
 
 interface SettingsProps {
   state: CoachState;
@@ -59,6 +60,10 @@ export function SettingsView({
 
   return (
     <div>
+      <section className="paper formstack" aria-labelledby="rest-settings-title">
+        <h2 id="rest-settings-title">组间休息</h2>
+        <CompanionStyleSetting />
+      </section>
       <section className="paper formstack" aria-labelledby="offline-title">
         <h2 id="offline-title">离线状态</h2>
         <p role="status">

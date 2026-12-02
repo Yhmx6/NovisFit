@@ -71,7 +71,7 @@ export interface SessionViewProps {
   session: Session;
   state: CoachState;
   run: Run;
-  done: () => void;
+  done: (summary?: string) => void;
 }
 
 export function SessionView(props: SessionViewProps) {

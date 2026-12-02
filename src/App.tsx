@@ -1145,9 +1145,9 @@ export default function App() {
                 session={active}
                 state={state}
                 run={run}
-                done={() => {
+                done={(summary) => {
                   close();
-                  setNote("本次记录已保存");
+                  setNote(summary ?? "本次记录已保存");
                 }}
               />
             ) : (
