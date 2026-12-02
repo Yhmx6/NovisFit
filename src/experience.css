@@ -231,6 +231,58 @@
   display: grid;
   gap: 16px;
 }
+.coach-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  border-bottom: 1px solid #d7dfd4;
+}
+.coach-engine {
+  margin-right: auto;
+  padding: 4px 9px;
+  max-width: 100%;
+  border-radius: 6px;
+  background: #edf3e8;
+  font-size: 13px;
+  color: var(--green);
+  overflow-wrap: anywhere;
+}
+.coach-toolbar button,
+.llm-settings :is(button, select, summary, .checkrow) {
+  min-height: 44px;
+}
+.llm-settings {
+  margin-top: 14px;
+}
+.llm-settings,
+.ask-coach > *,
+.ask-form input {
+  min-width: 0;
+}
+.llm-settings .checkrow,
+.llm-preview summary {
+  align-content: center;
+  align-items: center;
+}
+.llm-preview summary {
+  cursor: pointer;
+}
+.llm-preview pre,
+.coach-reply {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.llm-preview pre {
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.llm-field-note,
+.coach-fallback {
+  color: var(--muted);
+  font-size: 13px;
+}
 .coach-prompts,
 .ask-form > div {
   display: flex;

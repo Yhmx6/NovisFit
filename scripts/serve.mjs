@@ -4,6 +4,7 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { dirname, extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { routeQuestion } from "../src/questionRouting.mjs";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../dist");
 const port = Number(process.env.FIRSTSET_PORT || 4173);
 const modelPort = Number(process.env.FIRSTSET_MODEL_PORT || 11434);
@@ -54,9 +55,9 @@ function json(res, status, body) {
   });
   res.end(JSON.stringify(body));
 }
-async function localModels() {
+async function localModels(signal = AbortSignal.timeout(2500)) {
   const response = await fetch(modelHost + "/api/tags", {
-    signal: AbortSignal.timeout(2500),
+    signal,
     redirect: "error",
   });
   if (!response.ok) throw new Error();
@@ -69,6 +70,35 @@ async function localModels() {
     )
     .slice(0, 60);
 }
+
+function chatMessages(value) {
+  // One system prompt, followed by at most six turns ending in a question.
+  if (
+    !Array.isArray(value) ||
+    value.length < 2 ||
+    value.length > 13 ||
+    value[0]?.role !== "system" ||
+    value.at(-1)?.role !== "user"
+  )
+    return;
+  const limits = { system: 12000, user: 4000, assistant: 8000 };
+  const messages = [];
+  for (const item of value) {
+    const { role, content } = item ?? {};
+    if (
+      typeof role !== "string" ||
+      !Object.hasOwn(limits, role) ||
+      typeof content !== "string" ||
+      !content.trim() ||
+      content.length > limits[role] ||
+      (messages.length && (role === "system" || role === messages.at(-1).role))
+    )
+      return;
+    messages.push({ role, content });
+  }
+  return messages;
+}
+
 async function modelApi(req, res, path) {
   if (path === "/api/firstset" && req.method === "GET")
     return json(res, 200, { app: "firstset", version: "1.0.0" });
@@ -80,7 +110,8 @@ async function modelApi(req, res, path) {
     }
     return;
   }
-  if (path !== "/api/coach/intent" || req.method !== "POST")
+  const isChat = path === "/api/coach/chat";
+  if ((!isChat && path !== "/api/coach/intent") || req.method !== "POST")
     return json(res, 404, { error: "无此接口" });
   const origin = req.headers.origin;
   if (
@@ -89,34 +120,63 @@ async function modelApi(req, res, path) {
     req.headers["content-type"]?.split(";")[0] !== "application/json"
   )
     return json(res, 403, { error: "请从当前网页发送" });
-  let raw = "";
+  const maxBytes = isChat ? 256 * 1024 : 2200;
+  const chunks = [];
+  let size = 0;
   for await (const chunk of req) {
-    if (raw.length + chunk.length > 2200)
-      return json(res, 413, { error: "问题过长" });
-    raw += chunk;
+    size += chunk.length;
+    if (size > maxBytes) return json(res, 413, { error: "问题过长" });
+    chunks.push(chunk);
   }
   let data;
   try {
-    data = JSON.parse(raw);
+    data = JSON.parse(Buffer.concat(chunks).toString("utf8"));
   } catch {
     return json(res, 400, { error: "格式无效" });
   }
   if (
-    typeof data.question !== "string" ||
-    !data.question.trim() ||
-    data.question.length > 350 ||
-    typeof data.model !== "string"
+    typeof data?.model !== "string" ||
+    !data.model.trim() ||
+    data.model.length >= 200
   )
     return json(res, 400, { error: "问题或模型无效" });
+  const messages = isChat ? chatMessages(data.messages) : undefined;
+  if (
+    isChat
+      ? !messages
+      : typeof data.question !== "string" ||
+        !data.question.trim() ||
+        data.question.length > 350
+  )
+    return json(res, 400, { error: "问题或对话格式无效" });
+
+  const questions = isChat
+    ? messages.filter((m) => m.role === "user").map((m) => m.content)
+    : [data.question];
+  const topics = questions.map(routeQuestion);
+  const safety = ["urgent", "injury"].find((topic) => topics.includes(topic));
+  if (safety) {
+    return isChat
+      ? json(res, 422, { error: "请查看本地安全指引", intent: safety })
+      : json(res, 200, { intent: safety });
+  }
+  const disconnected = new AbortController();
+  res.once("close", () => disconnected.abort());
+  const deadline = AbortSignal.any([
+    disconnected.signal,
+    AbortSignal.timeout(18000),
+  ]);
   try {
-    const models = await localModels();
+    const models = await localModels(
+      AbortSignal.any([deadline, AbortSignal.timeout(2500)]),
+    );
     if (!models.includes(data.model))
       return json(res, 422, { error: "模型未安装" });
     const modelInfo = await fetch(modelHost + "/api/show", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ model: data.model }),
-      signal: AbortSignal.timeout(3000),
+      signal: AbortSignal.any([deadline, AbortSignal.timeout(3000)]),
       redirect: "error",
     });
     if (!modelInfo.ok) return json(res, 422, { error: "无法验证本机模型" });
@@ -127,29 +187,41 @@ async function modelApi(req, res, path) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       redirect: "error",
-      signal: AbortSignal.timeout(17000),
+      signal: deadline,
       body: JSON.stringify({
         model: data.model,
         stream: false,
         think: false,
-        options: { temperature: 0, num_predict: 30 },
-        format: {
-          type: "object",
-          properties: { intent: { type: "string", enum: intents } },
-          required: ["intent"],
-        },
-        messages: [
-          {
-            role: "system",
-            content: "给问题选择一个主题，只返回规定的 JSON。" + labels,
-          },
-          { role: "user", content: data.question },
-        ],
+        options: isChat
+          ? { temperature: 0.4, num_predict: 600 }
+          : { temperature: 0, num_predict: 30 },
+        format: isChat
+          ? undefined
+          : {
+              type: "object",
+              properties: { intent: { type: "string", enum: intents } },
+              required: ["intent"],
+            },
+        messages: isChat
+          ? messages
+          : [
+              {
+                role: "system",
+                content: "给问题选择一个主题，只返回规定的 JSON。" + labels,
+              },
+              { role: "user", content: data.question },
+            ],
       }),
     });
     if (!response.ok) throw new Error();
-    const body = await response.json(),
-      intent = JSON.parse(body.message.content).intent;
+    const body = await response.json();
+    if (isChat) {
+      const reply = body?.message?.content;
+      if (typeof reply !== "string" || !reply.trim() || reply.length > 8000)
+        throw new Error();
+      return json(res, 200, { reply: reply.trim() });
+    }
+    const intent = JSON.parse(body.message.content).intent;
     return json(res, 200, {
       intent: intents.includes(intent) ? intent : "unknown",
     });

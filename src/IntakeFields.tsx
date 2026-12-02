@@ -4,6 +4,7 @@ import { equipmentCatalog, type EquipmentId } from "./knowledge";
 import { frequencyFit, goalProgress } from "./cycleReview";
 import {
   bodyStatusLabels,
+  intakeGoals,
   postureConcernLabels,
   sleepQualityLabels,
   trainingPreferenceLabels,
@@ -444,14 +445,7 @@ export function ProfileSummary({
   );
 }
 
-export const intakeGoals = {
-  familiarize: "熟悉健身房",
-  habit: "养成运动习惯",
-  "fat-loss": "减脂与体重管理",
-  muscle: "增加肌肉",
-  strength: "提高力量",
-  endurance: "改善耐力",
-};
+export { intakeGoals } from "./intakePreferences";
 export function ScheduleFields({ draft, change }: IntakeFieldsProps) {
   const single = draft.planMode === "single";
   const renewal = draft.renewal;

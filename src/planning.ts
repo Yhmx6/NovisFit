@@ -789,7 +789,7 @@ export interface CycleDraftOverview {
   pending: string[];
   canConfirm: boolean;
 }
-function hasReportedLimitation(text: string): boolean {
+export function hasReportedLimitation(text: string): boolean {
   return (
     !!text.trim() &&
     !/^(无|暂无|没有|无已知限制|无活动限制|没有限制|无特殊限制)[。.]?$/.test(

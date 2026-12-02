@@ -46,7 +46,8 @@ def build():
             raise SystemExit("Node runtime license not found alongside node.exe.")
         arch = subprocess.check_output([str(node), "-p", "process.arch"], text=True).strip()
         runtime = files_in(DIST, "dist/")
-        runtime.extend([(ROOT / "scripts/serve.mjs", "scripts/serve.mjs"), (node, "runtime/node.exe"), (license_path, "runtime/LICENSE.txt"),
+        runtime.extend([(ROOT / "scripts/serve.mjs", "scripts/serve.mjs"), (ROOT / "src/questionRouting.mjs", "src/questionRouting.mjs"),
+                        (node, "runtime/node.exe"), (license_path, "runtime/LICENSE.txt"),
                         (ROOT / "README.md", "README.md"), (ROOT / "NOTICE.md", "NOTICE.md"), (ROOT / "LICENSE", "LICENSE")])
         runtime.extend(files_in(ROOT / "docs", "docs/"))
         launch = '@echo off\r\nsetlocal\r\ncd /d "%~dp0"\r\n"runtime\\node.exe" "scripts\\serve.mjs" --open\r\nif errorlevel 1 pause\r\n'

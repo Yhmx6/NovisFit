@@ -1,5 +1,14 @@
 import type { ActivityId } from "./knowledge.ts";
 
+export const intakeGoals = {
+  familiarize: "熟悉健身房",
+  habit: "养成运动习惯",
+  "fat-loss": "减脂与体重管理",
+  muscle: "增加肌肉",
+  strength: "提高力量",
+  endurance: "改善耐力",
+};
+
 export const bodyStatusLabels = {
   unspecified: "暂不填写",
   underweight: "偏瘦",

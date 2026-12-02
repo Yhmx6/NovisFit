@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { readFile, readdir, mkdir, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { createServer } from "node:net";
+import { createServer as createHttpServer } from "node:http";
 import { once } from "node:events";
 import { launchTestBrowser } from "./test-browser.mjs";
 import { applyEvent, emptyState, makeEvent } from "../src/coach.ts";
@@ -139,6 +140,140 @@ function pdf() {
     "\n%%EOF";
   return Buffer.from(result);
 }
+
+// Exercise the browser's real cross-origin POST, including its CORS preflight.
+async function verifyCloudCoach(browser, base) {
+  const calls = [];
+  const key = "novisfit-browser-fixture-only";
+  const model = "novisfit-coach-fixture";
+  const mock = createHttpServer(async (req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", base);
+    res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+    if (req.method === "OPTIONS") { res.writeHead(204).end(); return; }
+    if (req.url !== "/v1/chat/completions" || req.method !== "POST") { res.writeHead(404).end(); return; }
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks).toString());
+    calls.push({ body, authorized: req.headers.authorization === "Bearer " + key });
+    if (calls.length === 3) { res.writeHead(429).end(); return; }
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "模拟私教回复 " + calls.length } }] }));
+  });
+  mock.listen(0, "127.0.0.1");
+  await once(mock, "listening");
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(12000);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.clock.setFixedTime(new Date("2026-12-01T12:00:00"));
+    await page.goto(base + "/#console");
+    await page.getByLabel("读取备份").setInputFiles({
+      name: "测试训练.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(exampleArchive())),
+    });
+    await page.getByRole("button", { name: /确认导入新增/ }).click();
+    await page.getByText("训练档案已恢复。", { exact: true }).waitFor();
+    const mode = page.getByLabel("教练模式");
+    const save = page.getByRole("button", { name: "保存配置" });
+    const keyField = page.getByLabel("API Key", { exact: true });
+    const consent = page.getByLabel(/我同意将/);
+    const persist = page.getByLabel("在本机持久保存密钥");
+    const stored = () => page.evaluate(key => [sessionStorage, localStorage].map(store =>
+      Object.values(store).some(value => value.includes(key))), key);
+    assert.equal(await mode.inputValue(), "offline");
+    await mode.selectOption("cloud");
+    await page.getByRole("combobox", { name: /云端服务/ }).selectOption("custom");
+    await page.getByLabel("Base URL").fill("http://127.0.0.1:" + mock.address().port + "/v1");
+    await page.getByLabel("模型名", { exact: true }).fill(model);
+    await keyField.fill(key);
+    assert.equal(await keyField.getAttribute("type"), "password");
+    assert.equal(await consent.isChecked(), false);
+    await save.click();
+    await page.getByRole("alert").filter({ hasText: /授权/ }).waitFor();
+    assert.deepEqual(await stored(), [false, false]);
+    await page.getByText("预览将发送的脱敏画像摘要", { exact: true }).click();
+    const summary = await page.locator(".llm-preview pre").innerText();
+    assert.match(summary, /场馆适应期/);
+    assert.match(summary, /步行热身 15 分钟/);
+    assert.doesNotMatch(summary, /虚构练习者|example-1/);
+    await consent.check();
+    await save.click();
+    assert.deepEqual(await stored(), [true, false]);
+    assert.equal(calls.length, 0);
+
+    await page.goto(base + "/#knowledge");
+    await page.getByRole("main").getByRole("button", { name: "问教练", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("云端 AI · " + model, { exact: true }).waitFor();
+    async function ask(question) {
+      await dialog.getByLabel("想问教练什么？").fill(question);
+      await dialog.getByRole("button", { name: "发送问题" }).click();
+    }
+    const first = "这周哪些动作练得少？";
+    const follow = "那下次先做哪一个？";
+    await ask(first);
+    await dialog.getByText("模拟私教回复 1", { exact: true }).waitFor();
+    await ask(follow);
+    await dialog.getByText("模拟私教回复 2", { exact: true }).waitFor();
+    assert.equal(calls.length, 2);
+    assert.ok(calls.every(call => call.authorized && call.body.model === model));
+    for (const { body } of calls) {
+      assert.equal(body.messages[0].role, "system");
+      assert.ok(body.messages[0].content.endsWith(summary), "请求必须包含与界面逐字一致的脱敏摘要");
+      assert.ok(!JSON.stringify(body).includes(key));
+      assert.doesNotMatch(JSON.stringify(body), /虚构练习者/);
+    }
+    assert.deepEqual(calls[1].body.messages.slice(1), [
+      { role: "user", content: first }, { role: "assistant", content: "模拟私教回复 1" }, { role: "user", content: follow },
+    ]);
+    await ask("我突然胸痛、气短，还能再练吗？");
+    await dialog.getByRole("heading", { name: "现在先停下，找身边的人协助" }).waitFor();
+    await ask("那我还能继续练吗？");
+    await dialog.getByRole("heading", { name: "现在先停下，找身边的人协助" }).nth(1).waitFor();
+    await ask("我刚扭伤，脚踝肿胀了");
+    await dialog.getByRole("heading", { name: "先停止引起疼痛的动作" }).waitFor();
+    assert.equal(calls.length, 2);
+    await ask("一周的训练怎么安排？");
+    await dialog.getByText(/HTTP 429/).waitFor();
+    await dialog.getByText("离线知识与训练规则", { exact: true }).waitFor();
+    assert.equal(calls[2].body.messages.length, 2, "安全分流后不再外发此前的对话");
+    await context.setOffline(true);
+    await ask("我目前处于哪个阶段？");
+    await dialog.getByRole("heading", { name: "第 1 阶段 · 场馆适应期" }).waitFor();
+    await dialog.getByText("当前设备离线", { exact: true }).waitFor();
+    assert.equal(calls.length, 3);
+    await context.setOffline(false);
+    await dialog.getByRole("button", { name: "新对话 / 清空" }).click();
+    assert.equal(await dialog.locator(".coach-messages section").count(), 0);
+    await dialog.getByRole("button", { name: "前往设置" }).click();
+    await page.getByRole("button", { name: "清空密钥" }).click();
+    assert.deepEqual(await stored(), [false, false]);
+    assert.equal(await consent.isChecked(), false);
+    await keyField.fill(key);
+    await consent.check();
+    await persist.check();
+    await save.click();
+    assert.deepEqual(await stored(), [false, true]);
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "导出备份" }).click();
+    const backup = await readFile(await (await download).path(), "utf8");
+    assert.ok(!backup.includes(key) && !backup.includes(model));
+    const reset = page.getByRole("button", { name: "重置测试数据" });
+    await reset.click();
+    await page.getByRole("button", { name: "确认重置并重新建档" }).click();
+    await page.getByRole("heading", { name: "先了解你的身体状况" }).waitFor();
+    assert.deepEqual(await stored(), [false, false]);
+    await page.goto(base + "/#console");
+    assert.equal(await mode.inputValue(), "offline");
+    assert.deepEqual(errors, []);
+    checked("云端同意与预览、跨源多轮请求、急症及新伤零请求、429 回退、备份和重置密钥");
+  } finally {
+    await context.close();
+    await new Promise(resolve => mock.close(resolve));
+  }
+}
 const socket = createServer();
 socket.listen(0, "127.0.0.1");
 await once(socket, "listening");
@@ -209,8 +344,10 @@ try {
   await page.route("**/api/coach/models", (route) =>
     route.fulfill({ json: { models: ["test:local"] } }),
   );
+  await page.getByLabel("教练模式").selectOption("ollama");
   await page.getByRole("button", { name: "检查本机模型" }).click();
-  await page.getByLabel("问题理解方式").selectOption("test:local");
+  await page.getByLabel("本机模型名称").selectOption("test:local");
+  await page.getByRole("button", { name: "保存配置" }).click();
   await verifyNavigation(page);
   const nav = page.getByRole("navigation", { name: "移动导航" });
   const activeTab = nav.locator('[aria-current="page"]');
@@ -268,21 +405,23 @@ try {
   for (const question of [growthQuestion, "下周先补哪个薄弱维度？", "按我的体态关注点，动作怎么自检？", "熬夜、疲劳或临时有事怎么调？"]) {
     await page.getByRole("dialog").getByRole("button", { name: question, exact: true }).waitFor();
   }
-  await page.route("**/api/coach/intent", (route) => {
+  await page.route("**/api/coach/chat", (route) => {
     const body = route.request().postDataJSON();
     modelRequests.push(body);
-    return route.fulfill({ json: { intent: body.question === growthQuestion ? "growth" : "equipment" } });
+    return route.fulfill({ json: { reply: "本机私教回复 " + modelRequests.length } });
   });
   const question = "现场两台器械怎么选？";
   await page.getByRole("button", { name: question, exact: true }).click();
-  await page.getByText("本机模型理解问题 · 本地训练规则作答").waitFor();
+  await page.getByText("本机私教回复 1", { exact: true }).waitFor();
   await page.getByLabel("想问教练什么？").fill(growthQuestion);
   await page.getByRole("button", { name: "发送问题" }).click();
-  await page.getByRole("dialog").getByRole("heading", { name: "第 1 阶段 · 场馆适应期" }).waitFor();
+  await page.getByText("本机私教回复 2", { exact: true }).waitFor();
   await page.getByLabel("想问教练什么？").fill("我突然胸痛，还能加重量吗");
   await page.getByRole("button", { name: "发送问题" }).click();
   await page.getByText("现在先停下，找身边的人协助").waitFor();
-  assert.deepEqual(modelRequests, [question, growthQuestion].map((q) => ({ question: q, model: "test:local" })));
+  assert.deepEqual(modelRequests.map(body => [body.model, body.messages.at(-1).content]),
+    [question, growthQuestion].map(q => ["test:local", q]));
+  assert.equal(modelRequests[1].messages[2].content, "本机私教回复 1");
   await page.getByRole("button", { name: "关闭", exact: true }).click();
   checked("设置中选择的模拟本机模型在知识页生效；胸痛问题直接使用安全规则");
   await page.goto(base + "/#profile");
@@ -411,6 +550,7 @@ try {
   await page.getByRole("banner").getByRole("button", { name: "设置", exact: true }).click();
   assert.equal(await restStyle.inputValue(), "encouraging");
   checked("休息陪伴风格跨刷新保留，确认重置后恢复温和鼓励");
+  await verifyCloudCoach(browser, base);
 } catch (error) {
   if (page) {
     await mkdir("test-results", { recursive: true });

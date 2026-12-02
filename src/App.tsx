@@ -75,7 +75,7 @@ import { ProgressHistory } from "./ProgressHistory";
 import { WeekOutcome } from "./OutcomesPanel";
 import { PhotoJournal } from "./PhotoJournal";
 import { AskCoach } from "./AskCoach";
-import { useLocalModelSettings } from "./LocalModelSettings";
+import { useLlmSettings } from "./LocalModelSettings";
 import { SettingsView } from "./SettingsView";
 import "./experience.css";
 import {
@@ -256,7 +256,7 @@ export default function App() {
   const saving = useRef(false);
   const latest = useRef<CoachState | null>(null);
   const generation = coachGeneration(state);
-  const localModel = useLocalModelSettings();
+  const llmConfig = useLlmSettings();
   const [resetting, setResetting] = useState(false);
   const [updated,setUpdated]=useState(false);
   useEffect(()=>{
@@ -845,7 +845,7 @@ export default function App() {
               state={state}
               day={day}
               offline={offline}
-              localModel={localModel}
+              llmConfig={llmConfig}
               restored={(s) => {
                 acceptSnapshot(s);
                 setNote("备份已导入");
@@ -1194,7 +1194,7 @@ export default function App() {
           {overlay.kind === "reset" && (
             <div className="formstack">
               <p>
-                将删除此浏览器中 NovisFit 的画像、建档草稿、所有计划、训练记录、测量和回访。此操作无法撤销。
+                将删除此浏览器中 NovisFit 的画像、建档草稿、所有计划、训练记录、测量和回访，同时清除教练模型配置和 API Key。此操作无法撤销。
               </p>
               <div className="buttonrow">
                 <button
@@ -1267,7 +1267,11 @@ export default function App() {
             <AskCoach
               state={state}
               day={day}
-              model={localModel.model}
+              config={llmConfig}
+              openSettings={() => {
+                navigate("settings");
+                requestAnimationFrame(() => document.getElementById("local-model-title")?.focus());
+              }}
               go={(to) => {
                 if (to === "adjust") {
                   if (active || state.plan) show({ kind: "adjust" });

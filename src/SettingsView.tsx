@@ -1,10 +1,8 @@
 import { ArrowRight, ChevronRight, Terminal } from "lucide-react";
 import { ArchivePanel } from "./ArchivePanel";
 import { CalendarExport } from "./CalendarExportPanel";
-import {
-  LocalModelSettings,
-  type useLocalModelSettings,
-} from "./LocalModelSettings";
+import { LocalModelSettings } from "./LocalModelSettings";
+import type { LlmCoachConfig } from "./llmCoach";
 import { scheduleItems } from "./calendarExport";
 import type { CoachState } from "./coach";
 import { assessProfile } from "./profileAssessment";
@@ -14,7 +12,7 @@ interface SettingsProps {
   state: CoachState;
   day: string;
   offline: boolean;
-  localModel: ReturnType<typeof useLocalModelSettings>;
+  llmConfig: LlmCoachConfig;
   restored: (state: CoachState) => void;
   openProfile: () => void;
   revisePlan: () => void;
@@ -25,7 +23,7 @@ export function SettingsView({
   state,
   day,
   offline,
-  localModel,
+  llmConfig,
   restored,
   openProfile,
   revisePlan,
@@ -95,7 +93,7 @@ export function SettingsView({
           </p>
         )}
       </section>
-      <LocalModelSettings {...localModel} />
+      <LocalModelSettings config={llmConfig} state={state} day={day} />
       <section className="paper" aria-labelledby="profile-tools-title">
         <h2 id="profile-tools-title">建档与画像</h2>
         <div className="console-actions">

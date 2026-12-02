@@ -1,5 +1,6 @@
 import { applyEvent, emptyState, makeEvent, replay } from "./coach.ts";
 import { resetRestPreferences } from "./restPreferences.ts";
+import { clearLlmConfig } from "./llmCoach.ts";
 import {
   compareArchive,
   stableValue,
@@ -357,6 +358,7 @@ export async function resetCoach(
     },
   );
   resetRestPreferences();
+  clearLlmConfig();
   broadcast("reset");
   return state;
 }
