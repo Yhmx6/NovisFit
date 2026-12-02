@@ -1,4 +1,4 @@
-# 初练的授权与署名
+# NovisFit 的授权与署名
 
 生产包内的 `third-party-licenses.txt` 收录浏览器运行时代码的第三方许可。Windows 便携包附带与其中 node.exe 对应的 Node.js 许可及第三方声明，见 `runtime/LICENSE.txt`。
 

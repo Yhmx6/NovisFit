@@ -123,9 +123,9 @@ select {
   gap: 3px;
 }
 .brand b {
-  font-size: 26px;
+  font-size: 23px;
   line-height: 1;
-  letter-spacing: 2px;
+  letter-spacing: -0.04em;
   font-weight: 800;
 }
 .brand small {
@@ -219,15 +219,11 @@ select {
   border-bottom: 1px solid var(--line);
   background: #fafbf7;
 }
-.topbar-tools,
-.console-link {
+.settings-link {
   display: inline-flex;
   align-items: center;
-}
-.topbar-tools {
-  gap: 12px;
-}
-.console-link {
+  min-height: 44px;
+  min-width: 44px;
   gap: 7px;
   padding: 7px 9px;
   border-radius: 7px;
@@ -237,8 +233,8 @@ select {
   font-weight: 600;
   text-decoration: none;
 }
-.console-link:hover,
-.console-link[aria-current="page"] {
+.settings-link:hover,
+.settings-link[aria-current="page"] {
   background: #e9efe6;
 }
 .pagehead .reset-data {
@@ -254,17 +250,8 @@ select {
 .console-actions .linkbtn {
   min-height: 40px;
 }
-@media (max-width: 430px) {
-  .topbar-tools {
-    gap: 4px;
-  }
-  .console-link {
-    min-height: 38px;
-  }
-}
 .breadcrumb,
 .mobilebrand,
-.localstatus,
 .outlinebtn,
 .herotags,
 .herotags span,
@@ -303,15 +290,6 @@ select {
 .mobilebrand {
   display: none;
 }
-.localstatus {
-  font-size: 11px;
-  gap: 8px;
-  background: #edf2e8;
-  color: #3e5943;
-  border-radius: 99px;
-  padding: 6px 11px;
-}
-.localstatus i,
 .statusdot,
 .rundot {
   height: 7px;
@@ -368,6 +346,23 @@ select {
 .profile-page {
   display: grid;
   gap: 18px;
+}
+.profile-sections {
+  display: flex;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.profile-sections button {
+  min-height: 44px;
+  padding: 8px 16px;
+  background: transparent;
+  color: var(--muted);
+  border-bottom: 3px solid transparent;
+}
+.profile-sections button[aria-current="page"] {
+  color: var(--green);
+  border-color: currentColor;
+  font-weight: 700;
 }
 .body-records > p,
 .partial-log p {
@@ -1235,7 +1230,7 @@ summary {
     margin: 0;
   }
   .workspace main {
-    padding: 22px 16px 92px;
+    padding: 22px 16px calc(90px + env(safe-area-inset-bottom));
   }
   .topbar {
     height: 54px;
@@ -1255,8 +1250,9 @@ summary {
     width: 29px;
     height: 29px;
   }
-  .localstatus {
-    font-size: 10px;
+  .mobilebrand small {
+    font-size: 12px;
+    font-weight: 550;
   }
   .pagehead {
     margin-bottom: 17px;
@@ -1326,7 +1322,8 @@ summary {
   }
   .bottomnav {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(44px, 1fr));
+    gap: 8px;
     position: fixed;
     bottom: 0;
     inset-inline: 0;
@@ -1341,15 +1338,17 @@ summary {
     place-items: center;
     gap: 3px;
     background: transparent;
-    color: #68786a;
-    font-size: 11px;
-    min-height: 44px;
-    min-width: 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.2;
+    min-height: 48px;
+    border-radius: 9px;
     padding-inline: 0;
     white-space: nowrap;
   }
   .bottomnav button.selected {
-    color: #214c32;
+    color: var(--green);
+    background: #e5eddc;
     font-weight: 750;
   }
   .bottomnav button.selected svg {

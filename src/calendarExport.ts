@@ -49,7 +49,7 @@ export function scheduleItems(
         key: plan.id + "-" + (lesson?.originalDate ?? date),
         date,
         minutes: lesson?.budgetMinutes ?? plan.minutes,
-        title: lesson ? "初练 · 训练安排" : "初练 · 到馆核对器材",
+        title: lesson ? "NovisFit · 训练安排" : "NovisFit · 到馆核对器材",
       });
   }
   return result;
@@ -61,7 +61,7 @@ export function recoveryItem(s: Session): CalendarItem | null {
     key: "followup-" + s.id,
     date: followingDay(s.endedDay ?? s.day),
     minutes: 5,
-    title: "初练 · 训练后回访",
+    title: "NovisFit · 训练后回访",
   };
 }
 function fold(line: string) {
@@ -93,7 +93,7 @@ export async function calendarText(
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//First Set//Training Calendar//ZH",
+    "PRODID:-//NovisFit//Training Calendar//ZH",
     "CALSCALE:GREGORIAN",
   ];
   for (const i of items) {
@@ -107,6 +107,7 @@ export async function calendarText(
       .join("");
     lines.push(
       "BEGIN:VEVENT",
+      // 保持已导入事件的 UID 稳定，确保改期后日历能匹配原事件。
       "UID:" + key + "@firstset.local",
       "DTSTAMP:" + stamp,
       "DTSTART:" +
@@ -117,7 +118,7 @@ export async function calendarText(
       "DURATION:PT" + Math.max(1, Math.round(i.minutes)) + "M",
       "SUMMARY:" + i.title,
       "CLASS:PRIVATE",
-      "DESCRIPTION:打开初练查看本机安排。",
+      "DESCRIPTION:打开 NovisFit 查看本机安排。",
       "BEGIN:VALARM",
       "ACTION:DISPLAY",
       "TRIGGER:PT0M",

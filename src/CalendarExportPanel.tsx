@@ -22,7 +22,7 @@ export function CalendarExport({
         a = document.createElement("a");
       a.href = url;
       a.download =
-        kind === "recovery" ? "初练-次日回访.ics" : "初练-训练安排.ics";
+        kind === "recovery" ? "NovisFit-次日回访.ics" : "NovisFit-训练安排.ics";
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
       setMessage(

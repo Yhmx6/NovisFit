@@ -214,7 +214,7 @@ export function PhotoJournal({
         <figure>
           <img src={picture.url} alt={visible.day + " 的个人进度照"} />
           <figcaption>
-            <a href={picture.url} download={"初练-" + visible.day + ".jpg"}>
+            <a href={picture.url} download={"NovisFit-" + visible.day + ".jpg"}>
               导出这张解密照片
             </a>{" "}
             ·{" "}

@@ -21,7 +21,7 @@ function download(file: Blob, name: string) {
 }
 export function trainingJournal(state: CoachState) {
   const lines = [
-    "初练 · 我的训练手册",
+    "NovisFit · 我的训练手册",
     "",
     "训练目标",
     state.plan?.goal ?? state.onboarding?.goal ?? "尚未填写",
@@ -120,7 +120,7 @@ export function ArchivePanel({
     setBusy(true);
     try {
       if (file.size > archiveLimit)
-        throw new Error("请选择 8 MB 以内的初练备份。");
+        throw new Error("请选择 8 MB 以内的 NovisFit 备份。");
       const archive = readArchive(await file.text()),
         local = await exportArchive();
       setIncoming({
@@ -155,10 +155,10 @@ export function ArchivePanel({
         new Blob([JSON.stringify(await exportArchive())], {
           type: "application/json",
         }),
-        "初练-训练备份-" + day + ".json",
+        "NovisFit-训练备份-" + day + ".json",
       );
     } catch {
-      setMessage("导出失败，请重新打开控制台再试。");
+      setMessage("导出失败，请重新打开设置再试。");
     }
   }
   return (
@@ -187,7 +187,7 @@ export function ArchivePanel({
               new Blob(["\uFEFF", trainingJournal(state)], {
                 type: "text/plain;charset=utf-8",
               }),
-              "初练-训练手册-" + day + ".txt",
+              "NovisFit-训练手册-" + day + ".txt",
             )
           }
         >

@@ -17,51 +17,25 @@ const prompts = [
 export function AskCoach({
   state,
   day,
+  model,
   go,
 }: {
   state: CoachState;
   day: string;
+  model: string;
   go: (to: CoachDestination) => void;
 }) {
   const [input, setInput] = useState(""),
     [thread, setThread] = useState<
       { question: string; answer: Answer; via: string }[]
     >([]);
-  const [busy, setBusy] = useState(false),
-    [server, setServer] = useState(""),
-    [models, setModels] = useState<string[]>([]),
-    [model, setModel] = useState("");
+  const [busy, setBusy] = useState(false);
   const controller = useRef<AbortController | null>(null),
     last = useRef<HTMLDivElement>(null);
   useEffect(() => () => controller.current?.abort(), []);
   useEffect(() => {
     if (thread.length) last.current?.scrollIntoView({ block: "nearest" });
   }, [thread.length]);
-  async function discover() {
-    setServer("正在检查本机服务…");
-    try {
-      const r = await fetch("/api/coach/models", {
-        cache: "no-store",
-        signal: AbortSignal.timeout(5500),
-      });
-      if (!r.ok || !r.headers.get("Content-Type")?.includes("application/json"))
-        throw new Error();
-      const data = await r.json();
-      const list = Array.isArray(data.models)
-        ? data.models.filter((m: unknown) => typeof m === "string")
-        : [];
-      setModels(list);
-      setServer(
-        list.length
-          ? "选定后，本次打开的教练会用该模型理解你输入的问题。"
-          : "本机还没有可用模型。当前可以直接使用离线教练。",
-      );
-    } catch {
-      setServer(
-        "当前使用离线教练。便携版或 npm start 可连接同一台电脑的 Ollama。",
-      );
-    }
-  }
   async function ask(q: string) {
     q = q.trim().slice(0, 350);
     if (!q || busy) return;
@@ -179,28 +153,6 @@ export function AskCoach({
         </div>
         {busy && <small role="status">正在理解你的问题…</small>}
       </form>
-      <details className="model-options">
-        <summary>选择本机语言模型（可选）</summary>
-        <p>
-          默认使用离线问答。连接后，仅把你输入的问题发给这台电脑上运行的
-          Ollama，用于匹配教练主题。档案、照片和训练日志始终在浏览器内。
-        </p>
-        <button className="textbtn" onClick={() => void discover()}>
-          检查本机模型
-        </button>
-        {server && <p role="status">{server}</p>}
-        {models.length > 0 && (
-          <label>
-            问题理解方式
-            <select value={model} onChange={(e) => setModel(e.target.value)}>
-              <option value="">离线教练</option>
-              {models.map((m) => (
-                <option key={m}>{m}</option>
-              ))}
-            </select>
-          </label>
-        )}
-      </details>
     </div>
   );
 }

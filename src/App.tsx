@@ -7,9 +7,7 @@ import {
   Check,
   ChevronRight,
   CircleHelp,
-  ClipboardList,
   Clock3,
-  Terminal,
   Dumbbell,
   Footprints,
   HeartPulse,
@@ -19,6 +17,7 @@ import {
   NotebookPen,
   Pencil,
   RotateCcw,
+  Settings,
   ShieldCheck,
   SlidersHorizontal,
   UserRound,
@@ -62,19 +61,17 @@ import { PlanOverview } from "./PlanOverview";
 import { ProfileInsights } from "./ProfileInsights";
 import { MeasurementsPanel } from "./MeasurementsPanel";
 import { AssessmentPanel } from "./AssessmentPanel";
-import { assessProfile } from "./profileAssessment";
 import {
   plannedDayFor,
   resumeOnboardingDraft,
   isSchemeConfirmed,
 } from "./planning";
-import { ArchivePanel } from "./ArchivePanel";
 import { ProgressHistory } from "./ProgressHistory";
 import { WeekOutcome } from "./OutcomesPanel";
 import { PhotoJournal } from "./PhotoJournal";
-import { CalendarExport } from "./CalendarExportPanel";
-import { scheduleItems } from "./calendarExport";
 import { AskCoach } from "./AskCoach";
+import { useLocalModelSettings } from "./LocalModelSettings";
+import { SettingsView } from "./SettingsView";
 import "./experience.css";
 import {
   ActivityDetail,
@@ -91,10 +88,10 @@ type Page =
   | "plan"
   | "intake"
   | "welcome"
-  | "console"
-  | "history"
+  | "settings"
   | "knowledge"
   | "profile";
+type Route = Page | "profile/history" | "home";
 type Overlay =
   | { kind: "reset"; generation: number }
   | { kind: "scope"; planId: string; day: string }
@@ -102,24 +99,39 @@ type Overlay =
   | { kind: "activity"; id: ActivityId }
   | { kind: "recovery" | "details"; id: string };
 const nav = [
-  { key: "today", name: "今日训练", mobileName: "今日", icon: House },
-  { key: "plan", name: "我的计划", mobileName: "计划", icon: CalendarDays },
-  { key: "history", name: "训练记录", mobileName: "记录", icon: ClipboardList },
-  { key: "knowledge", name: "动作与知识", mobileName: "知识", icon: BookOpen },
-  { key: "profile", name: "我的画像", mobileName: "画像", icon: UserRound },
-  { key: "console", name: "控制台", mobileName: "控制台", icon: LayoutGrid },
+  { key: "today", name: "今日", title: "今日训练", icon: House },
+  { key: "plan", name: "计划", title: "我的计划", icon: CalendarDays },
+  { key: "profile", name: "画像", title: "我的画像", icon: UserRound },
+  { key: "knowledge", name: "知识", title: "动作与知识", icon: BookOpen },
 ] as const;
-function fromHash(): Page {
-  const id = location.hash.slice(1).split("/")[0];
-  return id === "plan" ||
+function fromHash(): Route {
+  const [id, section] = location.hash.slice(1).split("/");
+  if (id === "console") return "settings";
+  if (id === "history" || (id === "profile" && section === "history"))
+    return "profile/history";
+  return id === "today" ||
+    id === "plan" ||
     id === "intake" ||
     id === "welcome" ||
     id === "profile" ||
-    id === "console" ||
-    id === "history" ||
+    id === "settings" ||
     id === "knowledge"
     ? id
-    : "today";
+    : "home";
+}
+function resolvePage(route: Route, hasPlan: boolean, hasActiveSession: boolean): Page {
+  switch (route) {
+    case "home":
+      return hasPlan || hasActiveSession ? "today" : "intake";
+    case "profile/history":
+      return "profile";
+    case "plan":
+      return hasPlan ? "plan" : "intake";
+    case "welcome":
+      return hasPlan ? "plan" : "welcome";
+    default:
+      return route;
+  }
 }
 function calendarLabel(state: CoachState, day: string) {
   const sess = state.sessions.filter((s) => s.day === day);
@@ -218,7 +230,7 @@ export default function App() {
   const [state, setState] = useState<CoachState>(emptyState),
     [loaded, load] = useState(false),
     [offline, off] = useState(false),
-    [requestedPage, setPage] = useState<Page>(fromHash),
+    [requestedPage, setPage] = useState<Route>(fromHash),
     [overlay, show] = useState<Overlay | null>(null),
     [day, setDay] = useState(localDate),
     [error, setError] = useState(""),
@@ -226,6 +238,7 @@ export default function App() {
   const saving = useRef(false);
   const latest = useRef<CoachState | null>(null);
   const generation = coachGeneration(state);
+  const localModel = useLocalModelSettings();
   const [resetting, setResetting] = useState(false);
   const [updated,setUpdated]=useState(false);
   useEffect(()=>{
@@ -260,17 +273,12 @@ export default function App() {
     return value;
   }, []);
   const active = state.sessions.find((s) => s.status === "active");
-  const page: Page =
-    requestedPage === "today" && !state.plan && !active
-      ? "intake"
-      : requestedPage === "plan" && !state.plan
-        ? "intake"
-        : requestedPage === "welcome" && state.plan
-          ? "plan"
-          : requestedPage;
+  const historyView = requestedPage === "profile/history";
+  const page = resolvePage(requestedPage, Boolean(state.plan), Boolean(active));
   const navPage = page === "intake" || page === "welcome" ? "plan" : page;
+  const showWelcome = page === "welcome" || (page === "today" && !state.plan && !active);
   const welcomeDraft =
-    page === "welcome" && state.onboarding
+    showWelcome && state.onboarding
       ? resumeOnboardingDraft(state.onboarding)
       : null;
   const last = [...state.sessions]
@@ -329,7 +337,7 @@ export default function App() {
     const id = setTimeout(() => setNote(""), 4200);
     return () => clearTimeout(id);
   }, [note]);
-  const navigate = (to: Page) => {
+  const navigate = (to: Route) => {
     show(null);
     setPage(to);
     location.hash = to;
@@ -500,13 +508,13 @@ export default function App() {
       ? state.sessions.find((s) => s.id === overlay.id)
       : undefined;
   const title =
-    page === "console"
-      ? "控制台"
+    page === "settings"
+      ? "设置"
       : page === "intake"
         ? state.plan
           ? "调整训练计划"
           : "制定我的训练计划"
-        : nav.find((n) => n.key === navPage)!.name;
+        : nav.find((n) => n.key === navPage)!.title;
   const d = dateAt(day);
   const name = state.profile?.name || state.onboarding?.name || "我的档案";
   const followup = preferencesFor(state, day).find(
@@ -562,7 +570,7 @@ export default function App() {
         action: "查看我的计划",
         description: nextTraining
           ? `下次训练安排在 ${shortDate(nextTraining)}。`
-          : "在「我的计划」查看周期安排。",
+          : "在「计划」查看周期安排。",
         status: "周期安排",
       };
     if (!plan.canStart)
@@ -631,6 +639,7 @@ export default function App() {
         <a
           href="#today"
           className="brand"
+          aria-label="NovisFit · AI 健身私教"
           onClick={(e) => {
             e.preventDefault();
             navigate("today");
@@ -638,31 +647,29 @@ export default function App() {
         >
           <img src="/mark.svg" alt="" />
           <span>
-            <b>初练</b>
-            <small>FIRST SET</small>
+            <b>NovisFit</b>
+            <small>AI 健身私教</small>
           </span>
         </a>
         <nav aria-label="主导航">
-          {nav
-            .filter((n) => n.key !== "profile")
-            .map((n) => (
-              <button
-                key={n.key}
-                aria-current={navPage === n.key ? "page" : undefined}
-                className={navPage === n.key ? "navitem current" : "navitem"}
-                onClick={() => navigate(n.key)}
-              >
-                <n.icon size={19} />
-                {n.name}
-                {navPage === n.key && <i />}
-              </button>
-            ))}
+          {nav.map((n) => (
+            <button
+              key={n.key}
+              aria-current={navPage === n.key ? "page" : undefined}
+              className={navPage === n.key ? "navitem current" : "navitem"}
+              onClick={() => navigate(n.key)}
+            >
+              <n.icon size={19} />
+              {n.name}
+              {navPage === n.key && <i />}
+            </button>
+          ))}
         </nav>
         <div className="sidebottom">
           <button
             className="userbtn"
             aria-label="我的画像"
-            aria-current={page === "profile" ? "page" : undefined}
+            aria-current={navPage === "profile" ? "page" : undefined}
             onClick={() => navigate("profile")}
           >
             <span className="avatar">
@@ -680,44 +687,27 @@ export default function App() {
         <header className="topbar">
           <span className="breadcrumb">
             <LayoutGrid size={15} />
-            训练空间 <span>/</span> <b>{title}</b>
+            NovisFit · AI 健身私教 <span>/</span> <b>{title}</b>
           </span>
           <span className="mobilebrand">
             <img src="/mark.svg" alt="" />
-            初练
+            NovisFit <small>· AI 健身私教</small>
           </span>
-          <div className="topbar-tools">
-            <button
-              className="console-link coach-link"
-              onClick={() => show({ kind: "coach" })}
-            >
-              <CircleHelp size={16} /> 问教练
-            </button>
-            <a
-              href="#console"
-              className="console-link"
-              aria-current={page === "console" ? "page" : undefined}
-            >
-              <LayoutGrid size={16} />
-              控制台
-            </a>
-            <div className="localstatus">
-              <i />{" "}
-              {offline
-                ? "已就绪 · 可离线使用"
-                : loaded
-                  ? "本机模式"
-                  : "正在读取档案"}
-            </div>
-          </div>
+          <button
+            className="settings-link"
+            aria-current={page === "settings" ? "page" : undefined}
+            onClick={() => navigate("settings")}
+          >
+            <Settings size={17} /> 设置
+          </button>
         </header>
         <main id="main" tabIndex={-1}>
           <div className="pagehead">
             <div>
               <h1>{title}</h1>
               <p>
-                {page === "console"
-                  ? "核对本机用户画像、指标评估和数据来源。"
+                {page === "settings"
+                  ? "管理本机档案、日历提醒和教练模型。"
                   : page === "intake"
                     ? "先填写个人情况、选定目标与时间，确认方案后再到馆核对器材。"
                     : page === "plan"
@@ -725,9 +715,11 @@ export default function App() {
                         ? "已保存你的画像、目标和现场条件。"
                         : "这里是你已经确认的周期安排。"
                       : page === "profile"
-                        ? "查看自己的目标、实际练习和周期回顾。"
+                        ? historyView
+                          ? "查看实际完成的训练，记录次日的恢复感受。"
+                          : "查看自己的目标、身体测量和周期回顾。"
                         : page === "welcome"
-                          ? "你的训练空间"
+                          ? "NovisFit · AI 健身私教"
                           : page === "today"
                             ? d.getFullYear() +
                               " 年 " +
@@ -736,9 +728,7 @@ export default function App() {
                               d.getDate() +
                               " 日，星期" +
                               weekdays[d.getDay()]
-                            : page === "history"
-                              ? "查看真实完成的训练，记录次日的恢复感受。"
-                              : "查看首课可用的动作、器械和每条提示的依据。"}
+                            : "查看动作、器材和每条提示的依据，也可以向教练提问。"}
               </p>
             </div>
             {page === "today" && (active || scheduled) && (
@@ -749,7 +739,7 @@ export default function App() {
                 <SlidersHorizontal size={16} /> 调整安排
               </button>
             )}
-            {page === "console" && (
+            {page === "settings" && (
               <button
                 className="outlinebtn reset-data"
                 onClick={() => void openReset()}
@@ -764,7 +754,12 @@ export default function App() {
                 {state.onboarding ? "继续修改" : "修改计划"}
               </button>
             )}
-            {page === "profile" && (
+            {page === "knowledge" && (
+              <button className="outlinebtn" onClick={() => show({ kind: "coach" })}>
+                <CircleHelp size={16} /> 问教练
+              </button>
+            )}
+            {page === "profile" && !historyView && (
               <button className="outlinebtn" onClick={revisePlan}>
                 <Pencil size={15} />{" "}
                 {state.onboarding
@@ -792,59 +787,20 @@ export default function App() {
             <p className="muted" role="status">
               正在打开本机档案…
             </p>
-          ) : page === "console" ? (
-            <>
-              <AssessmentPanel state={state} day={day} />
-              <ArchivePanel
-                state={state}
-                day={day}
-                restored={(s) => {
-                  acceptSnapshot(s);
-                  setNote("备份已导入");
-                }}
-              />
-              <div className="console-actions">
-                <button className="secondary" onClick={revisePlan}>
-                  {state.onboarding
-                    ? "继续建档"
-                    : state.plan
-                      ? "查看建档资料"
-                      : "开始建档"}{" "}
-                  <ArrowRight size={15} />
-                </button>
-                <button className="linkbtn" onClick={() => navigate("profile")}>
-                  查看测量和训练记录 <ChevronRight size={15} />
-                </button>
-                <button
-                  className="linkbtn"
-                  onClick={() => {
-                    const assessment = assessProfile(state, day);
-                    console.table(
-                      assessment.sections.flatMap((section) =>
-                        section.items.map((item) => ({
-                          类别: section.title,
-                          指标: item.label,
-                          当前值: item.value,
-                          状态: {
-                            recorded: "已记录",
-                            pending: "待核实",
-                            missing: "未提供",
-                          }[item.status],
-                          已确认: item.confirmedValue ?? "",
-                          草稿: item.draftValue ?? "",
-                          评估: item.meaning,
-                          变化: item.change ?? "",
-                          来源: item.source,
-                        })),
-                      ),
-                    );
-                    setNote("已输出到浏览器的开发者控制台");
-                  }}
-                >
-                  <Terminal size={15} /> 输出到浏览器控制台
-                </button>
-              </div>
-            </>
+          ) : page === "settings" ? (
+            <SettingsView
+              state={state}
+              day={day}
+              offline={offline}
+              localModel={localModel}
+              restored={(s) => {
+                acceptSnapshot(s);
+                setNote("备份已导入");
+              }}
+              openProfile={() => navigate("profile")}
+              revisePlan={revisePlan}
+              notify={setNote}
+            />
           ) : page === "intake" ? (
             <PlanWizard
               key={
@@ -866,18 +822,47 @@ export default function App() {
             />
           ) : page === "profile" ? (
             <div className="profile-page">
-              <WeekOutcome state={state} day={day} />
-              <ProgressHistory state={state} day={day} />
-              <ProfileInsights
-                state={state}
-                day={day}
-                run={run}
-                onOpenSession={(id) => show({ kind: "details", id })}
-              />
-              <MeasurementsPanel state={state} day={day} run={run} />
-              <PhotoJournal day={day} generation={generation} />
+              <nav className="profile-sections" aria-label="画像分段">
+                <button
+                  aria-current={!historyView ? "page" : undefined}
+                  onClick={() => navigate("profile")}
+                >
+                  画像概览
+                </button>
+                <button
+                  aria-current={historyView ? "page" : undefined}
+                  onClick={() => navigate("profile/history")}
+                >
+                  训练记录
+                </button>
+              </nav>
+              {historyView ? (
+                <>
+                  <History
+                    state={state}
+                    day={day}
+                    onReview={(s) => show({ kind: "recovery", id: s.id })}
+                    openSession={(s) => show({ kind: "details", id: s.id })}
+                  />
+                  <Proposals state={state} run={run} />
+                </>
+              ) : (
+                <>
+                  <AssessmentPanel state={state} day={day} />
+                  <WeekOutcome state={state} day={day} />
+                  <ProgressHistory state={state} day={day} />
+                  <ProfileInsights
+                    state={state}
+                    day={day}
+                    run={run}
+                    onOpenSession={(id) => show({ kind: "details", id })}
+                  />
+                  <MeasurementsPanel state={state} day={day} run={run} />
+                  <PhotoJournal day={day} generation={generation} />
+                </>
+              )}
             </div>
-          ) : page === "welcome" ? (
+          ) : showWelcome ? (
             <section className="paper plan-welcome">
               <h2>
                 {welcomeDraft && isSchemeConfirmed(welcomeDraft)
@@ -914,17 +899,6 @@ export default function App() {
                 today={day}
                 state={state}
                 onConfirmEquipment={openEquipment}
-              />
-              <CalendarExport
-                items={scheduleItems(state, day)}
-                kind="plan"
-                initialTime={
-                  state.plan.input.timeSlot === "evening"
-                    ? "19:00"
-                    : state.plan.input.timeSlot === "afternoon"
-                      ? "15:00"
-                      : "09:00"
-                }
               />
               <div className="plan-actions">
                 {planExpired && (
@@ -1092,22 +1066,12 @@ export default function App() {
             </>
           ) : page === "knowledge" ? (
             <Library open={(id) => show({ kind: "activity", id })} />
-          ) : (
-            <>
-              <History
-                state={state}
-                day={day}
-                onReview={(s) => show({ kind: "recovery", id: s.id })}
-                openSession={(s) => show({ kind: "details", id: s.id })}
-              />
-              <Proposals state={state} run={run} />
-            </>
-          )}
+          ) : null}
           {updated && <p className="release-update">新版已准备好。保存当前步骤后，<button className="linkbtn" onClick={()=>location.reload()}>重新载入新版</button></p>}
           <footer className="pagefoot">
             <ShieldCheck size={14} />
             {offline ? "已就绪 · 可离线训练" : "训练记录保存在本机"}{" "}
-            <span>初练 · First Set</span>
+            <span>NovisFit · AI 健身私教</span>
           </footer>
         </main>
       </div>
@@ -1121,7 +1085,7 @@ export default function App() {
             onClick={() => navigate(n.key)}
           >
             <n.icon size={19} />
-            {n.mobileName}
+            {n.name}
           </button>
         ))}
       </nav>
@@ -1153,7 +1117,7 @@ export default function App() {
           {overlay.kind === "reset" && (
             <div className="formstack">
               <p>
-                将删除此浏览器中「初练」的画像、建档草稿、所有计划、训练记录、测量和回访。此操作无法撤销。
+                将删除此浏览器中 NovisFit 的画像、建档草稿、所有计划、训练记录、测量和回访。此操作无法撤销。
               </p>
               <div className="buttonrow">
                 <button
@@ -1226,6 +1190,7 @@ export default function App() {
             <AskCoach
               state={state}
               day={day}
+              model={localModel.model}
               go={(to) => {
                 if (to === "adjust") {
                   if (active || scheduled) show({ kind: "adjust" });

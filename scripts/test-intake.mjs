@@ -407,7 +407,7 @@ async function verifySchemeGoalAndLibrary() {
     statement: "我想减脂，周末走路能轻松些",
   });
   await heading(page, "到馆后，核对第一堂课");
-  await button(page.getByRole("navigation",{name:"移动导航"}), "动作与知识").click();
+  await button(page.getByRole("navigation", { name: "移动导航" }), "知识").click();
   await page.waitForURL("**/#knowledge");
   const library = page.locator(".equipment-library-item");
   assert.equal(await library.count(), 12);

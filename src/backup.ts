@@ -1,6 +1,7 @@
 import { createOnboardingDraft } from "./planning.ts";
 import { replay, type CoachCommand, type CoachEvent } from "./coach.ts";
 
+// 已发布的 JSON 备份共用这个格式标识。
 export const archiveFormat = "chulian.training";
 export const archiveLimit = 8 * 1024 * 1024;
 export interface TrainingArchive {
@@ -103,7 +104,7 @@ function validDraftShape(draft: Record<string, unknown>, day: string) {
 }
 export function readArchive(raw: string): TrainingArchive {
   if (new Blob([raw]).size > archiveLimit)
-    throw new Error("请选择 8 MB 以内的初练备份。");
+    throw new Error("请选择 8 MB 以内的 NovisFit 备份。");
   let data;
   try {
     data = JSON.parse(raw);
@@ -117,7 +118,7 @@ export function readArchive(raw: string): TrainingArchive {
     data.events.length > 20000 ||
     !Number.isFinite(Date.parse(data.exportedAt))
   ) {
-    throw new Error("无法识别备份格式或版本，请选择从初练导出的 JSON。");
+    throw new Error("无法识别备份格式或版本，请选择从 NovisFit 导出的 JSON。");
   }
   const ids = new Set<string>();
   try {

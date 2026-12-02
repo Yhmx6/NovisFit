@@ -12,6 +12,30 @@ import { trainingArchive } from "../src/backup.ts";
 function checked(message) {
   console.log("通过 · " + message);
 }
+async function verifyNavigation(page) {
+  const names = ["今日", "计划", "画像", "知识"];
+  for (const [width, label] of [
+    [1280, "主导航"],
+    [320, "移动导航"],
+  ]) {
+    await page.setViewportSize({ width, height: 844 });
+    const nav = page.getByRole("navigation", { name: label, exact: true });
+    await nav.waitFor();
+    assert.deepEqual(await nav.getByRole("button").allInnerTexts(), names);
+    if (width === 320) {
+      for (const name of names) {
+        const box = await nav
+          .getByRole("button", { name, exact: true })
+          .boundingBox();
+        assert(
+          box && box.width >= 44 && box.height >= 44,
+          name + "触控区小于 44px",
+        );
+      }
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+}
 function exampleArchive() {
   const day = "2026-11-30",
     events = [];
@@ -142,30 +166,58 @@ try {
       foreign.push(r.url());
   });
   await page.goto(base + "/#console");
+  await page.getByRole("heading", { name: "设置", level: 1 }).waitFor();
+  assert.equal(await page.title(), "NovisFit · AI 健身私教");
   const backup = exampleArchive();
   const file = {
     name: "初练测试.json",
     mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify(backup)),
+    buffer: Buffer.from(JSON.stringify({ ...backup, format: "chulian.training" })),
   };
   await page.getByLabel("读取备份").setInputFiles(file);
   await page.getByRole("button", { name: /确认导入新增/ }).click();
   await page.getByText("训练档案已恢复。", { exact: true }).waitFor();
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出备份" }).click();
-  const downloaded = JSON.parse(
-    await readFile(await (await download).path(), "utf8"),
-  );
+  const exported = await download;
+  assert.match(exported.suggestedFilename(), /novisfit/i);
+  const downloaded = JSON.parse(await readFile(await exported.path(), "utf8"));
   assert.deepEqual(downloaded.events, backup.events);
   await page.getByLabel("读取备份").setInputFiles(file);
   await page.getByText("两份记录完全一致。").waitFor();
   checked("实际导出、空档导入、同档案去重");
-  await page.goto(base + "/#today");
+  const calendar = page.getByRole("region", { name: "日历导出" });
+  await calendar.getByText("加入我的日历").click();
+  const calendarDownload = page.waitForEvent("download");
+  await calendar.getByRole("button", { name: "下载日历提醒" }).click();
+  const ics = await calendarDownload;
+  assert.equal(ics.suggestedFilename(), "NovisFit-训练安排.ics");
+  assert.match(await readFile(await ics.path(), "utf8"), /SUMMARY:NovisFit/);
+  await page.route("**/api/coach/models", (route) =>
+    route.fulfill({ json: { models: ["test:local"] } }),
+  );
+  await page.getByRole("button", { name: "检查本机模型" }).click();
+  await page.getByLabel("问题理解方式").selectOption("test:local");
+  await verifyNavigation(page);
+  const nav = page.getByRole("navigation", { name: "移动导航" });
+  const activeTab = nav.locator('[aria-current="page"]');
+  await nav.getByRole("button", { name: "计划", exact: true }).click();
+  await activeTab.filter({ hasText: "计划" }).waitFor();
+  await nav.getByRole("button", { name: "今日", exact: true }).click();
+  await activeTab.filter({ hasText: "今日" }).waitFor();
   await page.getByRole("button", { name: /今天的恢复回访/ }).click();
   await page.getByLabel("有些酸，活动正常").check();
   await page.getByRole("button", { name: "保存回访" }).click();
+  await nav.getByRole("button", { name: "画像", exact: true }).click();
+  await page.getByRole("button", { name: "训练记录", exact: true }).click();
+  const practice = page.getByRole("button", { name: /步行热身.*11月30日/ });
+  await practice.waitFor();
+  await nav.getByRole("button", { name: "知识", exact: true }).click();
+  await activeTab.filter({ hasText: "知识" }).waitFor();
   await page.goto(base + "/#history");
-  await page.getByRole("button", { name: /步行热身.*11月30日/ }).click();
+  await activeTab.filter({ hasText: "画像" }).waitFor();
+  await practice.click();
+  checked("桌面和手机四项导航、320px 下的触控区、画像记录入口和原有书签");
   await page.getByText("估算这段步行的额外消耗").click();
   await page.getByLabel("平路速度").selectOption({ label: "约 4.0 km/h" });
   await page.getByText(/15 分钟约额外消耗 37 千卡/).waitFor();
@@ -176,12 +228,25 @@ try {
   await page.getByLabel("新发刺痛或影响活动").check();
   await page.getByRole("button", { name: "保存回访" }).click();
   checked("隔日回访、更正、按真实分钟和输入速度估算能耗");
-  await page.getByRole("button", { name: "问教练", exact: true }).click();
+  await nav.getByRole("button", { name: "知识", exact: true }).click();
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "问教练", exact: true })
+    .click();
+  const modelRequests = [];
+  await page.route("**/api/coach/intent", (route) => {
+    modelRequests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { intent: "equipment" } });
+  });
+  const question = "现场两台器械怎么选？";
+  await page.getByRole("button", { name: question, exact: true }).click();
+  await page.getByText("本机模型理解问题 · 本地训练规则作答").waitFor();
   await page.getByLabel("想问教练什么？").fill("我突然胸痛，还能加重量吗");
   await page.getByRole("button", { name: "发送问题" }).click();
   await page.getByText("现在先停下，找身边的人协助").waitFor();
+  assert.deepEqual(modelRequests, [{ question, model: "test:local" }]);
   await page.getByRole("button", { name: "关闭", exact: true }).click();
-  checked("问教练对复合问题优先识别身体信号");
+  checked("设置中选择的模拟本机模型在知识页生效；胸痛问题直接使用安全规则");
   await page.goto(base + "/#profile");
   await page.getByRole("button", { name: "从体测报告填入" }).click();
   await page
@@ -255,7 +320,15 @@ try {
   await context.setOffline(true);
   await page.reload();
   await page.getByText(/体重 71.5kg/).waitFor();
-  await page.goto(base + "/#console");
+  await page
+    .getByRole("banner")
+    .getByRole("button", { name: "设置", exact: true })
+    .click();
+  await page.getByRole("heading", { name: "设置", level: 1 }).waitFor();
+  await page
+    .getByRole("region", { name: "离线状态" })
+    .getByText("已就绪 · 可离线训练")
+    .waitFor();
   await page.getByRole("button", { name: "重置测试数据" }).click();
   await page.getByRole("button", { name: "取消", exact: true }).click();
   await page.getByRole("button", { name: "重置测试数据" }).click();

@@ -12,11 +12,10 @@ import { goalEvidence, weeklyFacts } from "./outcomes.ts";
 export type CoachDestination =
   | "today"
   | "plan"
-  | "history"
+  | "profile/history"
   | "knowledge"
   | "profile"
   | "intake"
-  | "console"
   | "adjust";
 type Intent =
   | "start"
@@ -333,7 +332,7 @@ export function coachAnswer(
         "有实际时长和速度时，可估算步行消耗",
         "打开一条有步行分钟的记录，在小结中选择平路或零坡度跑步机的实际速度、核对当时体重。19–59 岁可查看扣除静息部分的估算。力量练习查看组数、次数和负荷。",
         "打开训练记录",
-        "history",
+        "profile/history",
         {
           name: "2024 成人活动代谢当量表",
           url: "https://pacompendium.com/walking/",
@@ -344,7 +343,7 @@ export function coachAnswer(
         "这些数据分别影响不同决定",
         "年龄用于判断自主训练范围和适用参考。身高、体重帮助观察体重趋势和成人 BMI，体重还能帮助估算步行能耗。性别和体脂率可选，起始配重由本机实测和试做决定。",
         "看我的逐项评估",
-        "console",
+        "profile",
       );
     case "recovery":
       return result(
@@ -353,7 +352,7 @@ export function coachAnswer(
           ? "你已填过恢复反馈。在训练记录里可以更正；如果从一般酸胀改为疼痛，系统会重新评估关联的进阶建议。"
           : "有实际练习的课在收尾次日开放回访。按身体真实感受回答，未填时恢复状态保持待确认。",
         "打开训练记录",
-        "history",
+        "profile/history",
       );
     case "change":
       return result(

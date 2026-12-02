@@ -75,13 +75,13 @@ export interface SessionViewProps {
 }
 
 export function SessionView(props: SessionViewProps) {
-  return props.session.executionVersion === 3 ? (
-    <PlannedSession key={props.session.id} {...props} />
-  ) : (
-    <LegacySessionView {...props} />
-  );
+  if (props.session.executionVersion === 3)
+    return <PlannedSession key={props.session.id} {...props} />;
+  // 旧计划与旧备份回放的会话没有 executionVersion，必须沿用原事件格式续练。
+  return <LegacySessionView key={props.session.id} {...props} />;
 }
 
+/** 仅供未版本化的历史会话使用。新课的跟练功能统一放在 PlannedSession。 */
 function LegacySessionView({
   session,
   state,

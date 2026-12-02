@@ -3,10 +3,6 @@
 .pose-example img { display:block; width:100%; height: min(240px,50vh); background:#183f35; border-radius:10px; padding:14px; box-sizing:border-box; object-fit:contain; }
 .pose-example figcaption { color:var(--mid); font-size:12px; margin-top:6px; }
 .release-update { color:var(--mid);font-size:13px;margin:18px 0 }
-.topbar-tools .coach-link {
-  background: transparent;
-  font-size: 13px;
-}
 .week-outcome,
 .archive-panel,
 .photo-journal {
@@ -20,7 +16,6 @@
 .week-outcome p,
 .photo-journal p,
 .report-reader p,
-.model-options p,
 .answered p,
 .energy-estimate p,
 .session-outcome p {
@@ -48,14 +43,12 @@
 .outcome-figures small {
   font-size: 13px;
 }
-.energy-estimate,
-.model-options {
+.energy-estimate {
   border-top: 1px solid var(--line);
   padding-top: 12px;
   margin-top: 12px;
 }
-.energy-estimate summary,
-.model-options summary {
+.energy-estimate summary {
   font-weight: 600;
   font-size: 14px;
   color: var(--green);
@@ -73,7 +66,6 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .energy-estimate[open],
-.model-options[open],
 .report-reader details[open] {
   display: grid;
   gap: 10px;
@@ -250,8 +242,7 @@
 }
 .ask-form label,
 .energy-estimate label,
-.photo-journal label,
-.model-options label {
+.photo-journal label {
   display: grid;
   gap: 5px;
   font-size: 14px;
@@ -306,12 +297,6 @@
 @media (max-width: 550px) {
   .report-values {
     grid-template-columns: 1fr 1fr;
-  }
-  .topbar-tools {
-    gap: 8px;
-  }
-  .topbar-tools .localstatus {
-    display: none;
   }
   .outcome-figures dd {
     font-size: 23px;

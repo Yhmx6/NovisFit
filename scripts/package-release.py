@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RELEASE = ROOT / "release"
 DIST = ROOT / "dist"
 VERSION = json.loads((ROOT / "package.json").read_text("utf-8"))["version"]
-PREFIX = f"FirstSet-{VERSION}"
+PREFIX = f"NovisFit-{VERSION}"
 
 def pack(suffix, files, extras=None):
     target = RELEASE / f"{PREFIX}-{suffix}.zip"
@@ -50,12 +50,12 @@ def build():
                         (ROOT / "README.md", "README.md"), (ROOT / "NOTICE.md", "NOTICE.md"), (ROOT / "LICENSE", "LICENSE")])
         runtime.extend(files_in(ROOT / "docs", "docs/"))
         launch = '@echo off\r\nsetlocal\r\ncd /d "%~dp0"\r\n"runtime\\node.exe" "scripts\\serve.mjs" --open\r\nif errorlevel 1 pause\r\n'
-        guide = ("初练 · 网页版 "+VERSION+"\r\n\r\n"
-                 "1. 将压缩包全部解压到一个文件夹。\r\n2. 双击「启动初练.cmd」，浏览器会打开本机地址 http://127.0.0.1:4173/。\r\n"
+        guide = ("NovisFit · AI 健身私教 "+VERSION+"\r\n\r\n"
+                 "1. 将压缩包全部解压到一个文件夹。\r\n2. 双击「启动 NovisFit.cmd」，浏览器会打开本机地址 http://127.0.0.1:4173/。\r\n"
                  "3. 保持终端开启。使用完可在窗口按 Ctrl+C。重复打开同一地址、同一浏览器即可继续。\r\n"
-                 "4. 要从头测试，打开控制台，先导出需要保留的备份，再选择重置。\r\n\r\n"
+                 "4. 要从头测试，打开右上角的「设置」，先导出需要保留的备份，再选择「重置测试数据」。\r\n\r\n"
                  "运行时和离线知识、体测识别文件均已随包提供。档案保存在浏览器，不在解压目录。手机访问可将 web 包部署至 HTTPS 站点根目录。\r\n")
-        result.append(pack(f"Windows-{arch}", runtime, {"启动初练.cmd": launch.encode("ascii"), "先读我.txt": guide.encode("utf-8-sig")}))
+        result.append(pack(f"Windows-{arch}", runtime, {"启动 NovisFit.cmd": launch.encode("ascii"), "先读我.txt": guide.encode("utf-8-sig")}))
     checksums = [hashlib.sha256(f.read_bytes()).hexdigest() + "  " + f.name for f in result]
     (RELEASE / "SHA256SUMS.txt").write_text("\n".join(checksums) + "\n", "utf-8")
 if __name__ == "__main__":

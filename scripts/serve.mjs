@@ -226,7 +226,7 @@ server.on("error", async (e) => {
         signal: AbortSignal.timeout(1000),
       });
       if ((await res.json()).app === "firstset") {
-        console.log("初练已运行  " + origin);
+        console.log("NovisFit 已运行  " + origin);
         openBrowser();
         return;
       }
@@ -240,6 +240,6 @@ server.on("error", async (e) => {
   process.exitCode = 1;
 });
 server.listen(port, "127.0.0.1", () => {
-  console.log("初练已启动  " + origin + "  · 在此终端按 Ctrl+C 关闭");
+  console.log("NovisFit 已启动  " + origin + "  · 在此终端按 Ctrl+C 关闭");
   openBrowser();
 });
