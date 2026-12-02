@@ -36,8 +36,10 @@ export function reviewPlans(state: CoachState): TrainingPlan[] {
     ...(state.plan ? [state.plan] : []),
   ].reverse();
   const periods = new Set<string>();
+  const planIds = new Set<string>();
   return plans.filter((plan) => {
-    if (plan.mode !== "training") return false;
+    if (plan.mode !== "training" || planIds.has(plan.id)) return false;
+    planIds.add(plan.id);
     const period = plan.startDate + "/" + plan.endDate;
     const latest = !periods.has(period);
     periods.add(period);

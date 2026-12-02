@@ -353,6 +353,18 @@ export function coachAnswer(
           active ? "today" : "plan",
         );
       }
+      if (lesson?.upgradeStrategy) {
+        const item = lesson.items.find((entry) => entry.kind !== "warmup") ?? lesson.items[0];
+        if (item) {
+          const activity = activities[item.exerciseId];
+          return result(
+            lesson.title,
+            "本课安排" + activity.name + "。开练前请核对" + activity.equipment + "和现场条件，按本课预览的剂量练习。",
+            "查看本课安排",
+            "today",
+          );
+        }
+      }
       if (input?.wizardVersion === 4 && isSchemeConfirmed(input)) {
         const slots = resolveSchemeEquipment(input).days;
         const slot =

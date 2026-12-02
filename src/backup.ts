@@ -1,5 +1,7 @@
 import { createOnboardingDraft } from "./planning.ts";
 import { replay, type CoachCommand, type CoachEvent } from "./coach.ts";
+import { stableValue } from "./stableValue.ts";
+export { stableValue } from "./stableValue.ts";
 
 // 已发布的 JSON 备份共用这个格式标识。
 export const archiveFormat = "chulian.training";
@@ -18,24 +20,6 @@ export function trainingArchive(events: CoachEvent[]): TrainingArchive {
     exportedAt: new Date().toISOString(),
     events,
   };
-}
-
-// 顺序不同的 JSON 对象可以代表同一事件。数组顺序关系到回放，须保留。
-export function stableValue(value: unknown): string {
-  if (Array.isArray(value)) return "[" + value.map(stableValue).join(",") + "]";
-  if (value && typeof value === "object") {
-    const object = value as Record<string, unknown>;
-    return (
-      "{" +
-      Object.keys(object)
-        .filter((k) => object[k] !== undefined)
-        .sort()
-        .map((k) => JSON.stringify(k) + ":" + stableValue(object[k]))
-        .join(",") +
-      "}"
-    );
-  }
-  return JSON.stringify(value);
 }
 
 function checkFields(value: unknown, depth = 0): void {
@@ -61,6 +45,7 @@ const knownCommands: Record<CoachCommand["type"], true> = {
   saveCycleReview: true,
   start: true,
   updateDayBlocks: true,
+  applyNextWeekUpgrade: true,
   selectSessionBlock: true,
   completeSessionBlock: true,
   skipSessionBlock: true,

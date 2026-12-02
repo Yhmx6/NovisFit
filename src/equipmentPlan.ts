@@ -588,21 +588,19 @@ function activeChoiceContext(state: CoachState, session: Session) {
     session.planRulesVersion !== 4 ||
     session.status !== "active" ||
     !original ||
+    // 升级周的动作和剂量来自该周预览，原周期同日的器材候选属于另一份处方。
+    original.upgradeStrategy ||
     session.activityOnly ||
     session.mode === "rest" ||
     session.mode === "moved" ||
     session.sets.some((r) => r.phase === "trial" || r.phase === "work")
   )
     return null;
-  const plan = [state.plan, ...(state.planHistory ?? [])].find(
-    (p) => p?.id === session.planId,
+  const plan = [state.plan, ...[...(state.planHistory ?? [])].reverse()].find(
+    (p) => p?.id === session.planId &&
+      p?.days.some((s) => s.originalDate === original.originalDate),
   );
-  if (
-    !plan ||
-    plan.rulesVersion !== 4 ||
-    !plan.days.some((s) => s.originalDate === original.originalDate)
-  )
-    return null;
+  if (!plan || plan.rulesVersion !== 4) return null;
   const slot = buildTrainingScheme(plan.input).slots.find(
     (s) => s.date === original.originalDate,
   );

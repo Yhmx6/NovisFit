@@ -5,6 +5,12 @@ export type Run = (
   id?: string,
 ) => Promise<CoachState | null>;
 export const weekdays = ["日", "一", "二", "三", "四", "五", "六"];
+export const timeSlotLabels = {
+  morning: "上午",
+  afternoon: "下午",
+  evening: "晚上",
+  flexible: "时段灵活",
+};
 export function dateAt(day: string) {
   return new Date(day + "T12:00:00");
 }

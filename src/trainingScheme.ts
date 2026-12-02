@@ -542,7 +542,7 @@ export function resolveSchemeEquipment(
 
 export function createLesson(
   d: OnboardingDraft,
-  slot: ResolvedSlot,
+  slot: Pick<ResolvedSlot, "chosen" | "primary" | "date" | "week" | "title" | "focus">,
 ): PlannedDay {
   const id = slot.chosen!;
   const budget = d.minutes!;

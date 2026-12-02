@@ -62,6 +62,8 @@ import { blockDose } from "./multiExercise";
 import { ProfileInsights } from "./ProfileInsights";
 import { ProfileDimensionsCard } from "./ProfileDimensionsCard";
 import { GrowthStageCard } from "./GrowthStageCard";
+import { WeekUpgradeModal } from "./WeekUpgradeModal";
+import type { NextWeekUpgradeProposal } from "./weekUpgrade";
 import { MeasurementsPanel } from "./MeasurementsPanel";
 import { AssessmentPanel } from "./AssessmentPanel";
 import {
@@ -95,10 +97,11 @@ type Page =
   | "settings"
   | "knowledge"
   | "profile";
-type Route = Page | "profile/history" | "home";
+type Route = Page | "profile/history" | "plan/upgraded" | "home";
 type Overlay =
   | { kind: "reset"; generation: number }
   | { kind: "scope"; planId: string; day: string }
+  | { kind: "week-upgrade"; snapshot: CoachState; day: string }
   | { kind: "session" | "adjust" | "tip" | "coach" }
   | { kind: "activity"; id: ActivityId }
   | { kind: "recovery" | "details"; id: string };
@@ -111,6 +114,7 @@ const nav = [
 function fromHash(): Route {
   const [id, section] = location.hash.slice(1).split("/");
   if (id === "console") return "settings";
+  if (id === "plan" && section === "upgraded") return "plan/upgraded";
   if (id === "history" || (id === "profile" && section === "history"))
     return "profile/history";
   return id === "today" ||
@@ -130,6 +134,7 @@ function resolvePage(route: Route, hasPlan: boolean, hasActiveSession: boolean):
     case "profile/history":
       return "profile";
     case "plan":
+    case "plan/upgraded":
       return hasPlan ? "plan" : "intake";
     case "welcome":
       return hasPlan ? "plan" : "welcome";
@@ -161,13 +166,16 @@ function Schedule({
   state,
   day,
   onEdit,
+  onViewUpgrade,
 }: {
   state: CoachState;
   day: string;
   onEdit: () => void;
+  onViewUpgrade: () => void;
 }) {
   const [selected, sel] = useState(day);
   const first = nextDay(day, -((dateAt(day).getDay() + 6) % 7));
+  const upgrade = state.plan?.lastUpgrade;
   const count = new Set(
     state.sessions
       .filter(
@@ -227,6 +235,12 @@ function Schedule({
         <Footprints size={15} />
         本周已到馆 <strong>{count}</strong> 天
       </div>
+      {upgrade?.targetWeekStart === nextDay(first, 7) && (
+        <button className="linkbtn week-upgrade-link" type="button" onClick={onViewUpgrade}>
+          下周已排 {upgrade.dates.length} 天 · {upgrade.strategyLabel}
+          <ChevronRight size={16} aria-hidden="true" />
+        </button>
+      )}
     </section>
   );
 }
@@ -392,9 +406,34 @@ export default function App() {
   }
   const close = () => {
     if (overlay?.kind === "reset" && resetting) return;
+    if (overlay?.kind === "week-upgrade" && saving.current) return;
     show(null);
     setError("");
   };
+  const openUpgrade = () => {
+    setError("");
+    if (state.plan) show({ kind: "week-upgrade", snapshot: state, day });
+  };
+  const viewUpgrade = () => navigate("plan/upgraded");
+  async function applyUpgrade(preview: NextWeekUpgradeProposal, preferDeload: boolean) {
+    if (overlay?.kind !== "week-upgrade" || !overlay.snapshot.plan) return;
+    const planId = overlay.snapshot.plan.id;
+    const saved = await run({
+      type: "applyNextWeekUpgrade",
+      planId,
+      expectedPlanId: planId,
+      expectedRevision: overlay.snapshot.seen.at(-1) ?? planId,
+      targetWeekStart: preview.targetWeekStart,
+      strategy: preview.strategy,
+      days: preview.days,
+      preferDeload,
+    });
+    if (saved) {
+      viewUpgrade();
+      setNote("已更新" + shortDate(preview.targetWeekStart) + "至" +
+        shortDate(preview.targetWeekEnd) + "的课表，共 " + preview.days.length + " 个训练日。");
+    }
+  }
   const plan = dayPlan(state, day);
   const scheduled = plannedDayFor(state, day);
   const routine = active?.plannedDay ?? effectivePlannedDay(state, day);
@@ -606,6 +645,9 @@ export default function App() {
     switch (overlay.kind) {
       case "reset":
         modalTitle = "重置本机测试数据？";
+        break;
+      case "week-upgrade":
+        modalTitle = "下周升级课表预览";
         break;
       case "coach":
         modalTitle = "问教练";
@@ -860,7 +902,8 @@ export default function App() {
               ) : (
                 <>
                   <ProfileDimensionsCard state={state} day={day} />
-                  <GrowthStageCard state={state} day={day} openActivity={(id) => show({ kind: "activity", id })} />
+                  <GrowthStageCard state={state} day={day} openActivity={(id) => show({ kind: "activity", id })}
+                    openUpgrade={openUpgrade} viewUpgrade={viewUpgrade} />
                   <AssessmentPanel state={state} day={day} />
                   <WeekOutcome state={state} day={day} />
                   <ProgressHistory state={state} day={day} />
@@ -909,6 +952,8 @@ export default function App() {
             <>
               <PlanOverview
                 plan={state.plan}
+                showUpgrade={requestedPage === "plan/upgraded"}
+                onReturnToCycle={() => navigate("plan")}
                 today={day}
                 state={state}
                 onConfirmEquipment={openEquipment}
@@ -956,7 +1001,8 @@ export default function App() {
                   我的画像与回顾 <ChevronRight size={16} />
                 </button>
               </div>
-              <GrowthStageCard state={state} day={day} openActivity={(id) => show({ kind: "activity", id })} />
+              <GrowthStageCard state={state} day={day} openActivity={(id) => show({ kind: "activity", id })}
+                openUpgrade={openUpgrade} viewUpgrade={viewUpgrade} />
             </>
           ) : page === "today" ? (
             <>
@@ -1044,6 +1090,7 @@ export default function App() {
                     day={day}
                     state={state}
                     onEdit={() => navigate("plan")}
+                    onViewUpgrade={viewUpgrade}
                   />
                   {hasMachine && (
                     <button
@@ -1114,6 +1161,17 @@ export default function App() {
             <div className="err" role="alert">
               {error}
             </div>
+          )}
+          {overlay.kind === "week-upgrade" && (
+            <WeekUpgradeModal
+              key={overlay.day + ":" + overlay.snapshot.seen.at(-1)}
+              snapshot={overlay.snapshot}
+              day={overlay.day}
+              stale={overlay.day !== day || overlay.snapshot.plan?.id !== state.plan?.id ||
+                overlay.snapshot.seen.at(-1) !== state.seen.at(-1)}
+              onRefresh={openUpgrade}
+              onApply={applyUpgrade}
+            />
           )}
           {overlay.kind === "scope" && (
             <ScopeCheck

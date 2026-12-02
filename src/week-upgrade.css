@@ -1,0 +1,125 @@
+.week-upgrade-preview {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  color: var(--green);
+}
+.week-upgrade-preview :is(p, h3, h4, ul, ol, fieldset) {
+  margin: 0;
+}
+.week-upgrade-preview fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+}
+.week-upgrade-preview legend {
+  font-weight: 650;
+  margin-bottom: 0.45rem;
+}
+.upgrade-period {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--mid);
+  font-size: 0.9rem;
+}
+.upgrade-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 0.5rem;
+}
+.upgrade-modes label {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.upgrade-modes label:has(:checked) {
+  border-color: var(--mid);
+  background: var(--paper);
+}
+.upgrade-modes input {
+  accent-color: var(--green);
+  margin: 0;
+}
+.upgrade-modes label:focus-within {
+  outline: 2px solid var(--mid);
+  outline-offset: 2px;
+}
+.upgrade-basis {
+  border-left: 3px solid var(--mid);
+  padding-left: 0.75rem;
+}
+.upgrade-basis h3 {
+  display: inline-block;
+  margin-bottom: 0.3rem;
+  padding: 0.12rem 0.5rem;
+  border-radius: 0.3rem;
+  background: var(--green);
+  color: white;
+  font-size: 0.9rem;
+}
+.upgrade-basis p,
+.upgrade-basis li,
+.upgrade-days p {
+  font-size: 0.9rem;
+}
+.upgrade-basis ul {
+  padding-left: 1.15rem;
+  margin-top: 0.35rem;
+  color: var(--mid);
+}
+.upgrade-days {
+  list-style: none;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.upgrade-days li {
+  border-bottom: 1px solid var(--line);
+  padding: 0.7rem 0;
+}
+.upgrade-days li > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.7rem;
+  justify-content: space-between;
+  font-size: 0.85rem;
+  color: var(--mid);
+}
+.upgrade-days li h4 {
+  margin-top: 0.2rem;
+}
+.upgrade-refresh {
+  display: grid;
+  gap: 0.5rem;
+}
+.week-upgrade-preview button,
+.growth-upgrade-actions button,
+.week-upgrade-link,
+.dialog:has(.week-upgrade-preview) .iconbtn {
+  min-height: 44px;
+  min-width: 44px;
+}
+.growth-upgrade-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-top: 1rem;
+}
+.week-upgrade-link {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  text-align: start;
+}
+.schedule .week-upgrade-link {
+  margin-top: 0.5rem;
+}

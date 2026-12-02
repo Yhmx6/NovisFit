@@ -187,6 +187,7 @@ function recoveryHold(state: CoachState, sessions: Session[], day: string) {
       reason: state.plan.summary,
     });
 
+  const safetyHold = holds.length > 0;
   // 「近期连续」按最近 14 天内连续两次已提交回访判断；新一次良好反馈会结束这段观察。
   // 同日补填多课只算一个观察日；当天有一份偏差反馈就保留这一事实。
   const feedbackDays = new Map<string, boolean>();
@@ -218,12 +219,13 @@ function recoveryHold(state: CoachState, sessions: Session[], day: string) {
   }
   if (!holds.length) return null;
   return {
+    kind: safetyHold ? "safety" as const : "recovery" as const,
     reason: holds[0].reason,
     since: holds.map((h) => h.since).sort()[0],
   };
 }
 
-const candidates: Record<Axis, ActivityId[]> = {
+export const growthExercises: Record<Axis, readonly ActivityId[]> = {
   push: ["chest-press", "wall-pushup", "pec-fly"],
   pull: ["seated-row", "lat-pulldown"],
   lower: ["leg-press", "chair-rise", "leg-extension"],
@@ -263,7 +265,7 @@ function recommendationsFor(
   const sorted = coverage.axes.filter((a) => a.days === weakest);
   return sorted
     .flatMap((axis) => {
-      const options = candidates[axis.id]
+      const options = growthExercises[axis.id]
         .filter((id) => {
           const eq = activities[id].equipmentId;
           return (
@@ -358,6 +360,7 @@ export function growthRoadmap(state: CoachState, day: string) {
     metrics,
     coverage,
     holdReason: hold?.reason ?? null,
+    holdKind: hold?.kind ?? null,
     nextStage,
     conditions,
     recommendations,

@@ -8,6 +8,7 @@ import type {
 import type { CycleReview } from "./cycleReview.ts";
 import type { ActivityId, EquipmentId } from "./knowledge.ts";
 import { totalBlockMinutes } from "./multiExercise.ts";
+import type { UpgradeStrategy } from "./weekUpgrade.ts";
 import { checkSelfAssessment, copySelfAssessment, type SelfAssessment } from "./intakePreferences.ts";
 import {
   generateSchemePlan,
@@ -150,6 +151,7 @@ export interface ExerciseBlock {
   requiresTrial?: boolean;
 }
 export interface PlannedDay {
+  upgradeStrategy?: UpgradeStrategy;
   blocks?: ExerciseBlock[];
   blocksRevision?: string;
   courseType?: "aerobic" | "strength" | "familiarity";
@@ -187,6 +189,16 @@ export interface TrainingPlan {
   input: OnboardingDraft;
   pendingSlots?: PendingSlot[];
   siteRevision?: string;
+  lastUpgrade?: {
+    revision: string;
+    sourceRevision: string;
+    appliedAt: string;
+    targetWeekStart: string;
+    targetWeekEnd: string;
+    strategy: UpgradeStrategy;
+    strategyLabel: string;
+    dates: string[];
+  };
 }
 export function createOnboardingDraft(
   today: string,

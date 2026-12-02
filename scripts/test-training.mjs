@@ -7,6 +7,7 @@ import { makeEvent, replay } from "../src/coach.ts";
 import { activities } from "../src/knowledge.ts";
 import { createOnboardingDraft } from "../src/planning.ts";
 import { trainingArchive } from "../src/backup.ts";
+import { weekUpgradeFixture, reviewDay } from "../tests/fixtures/week-upgrade.mjs";
 let root;
 const date1 = "2026-06-01",
   wk2 = "2026-06-08";
@@ -229,6 +230,76 @@ async function verifyBlockQueue(browser) {
   } catch (e) {
     console.error("FAIL 多动作队列", errors, (await p.locator("body").innerText()).slice(-1700));
     throw e;
+  } finally {
+    await ctx.close();
+  }
+}
+async function verifyWeekUpgrade(browser) {
+  const ctx = await browser.newContext({ viewport: { width: 320, height: 850 }, timezoneId: "Asia/Singapore" });
+  const p = await ctx.newPage();
+  const errors = [];
+  p.on("pageerror", (e) => errors.push(e.message));
+  try {
+    const fixture = weekUpgradeFixture();
+    await p.clock.setFixedTime(now(reviewDay));
+    await p.goto(root + "/#console");
+    await p.getByLabel("读取备份").setInputFiles({
+      name: "周复盘样本.json", mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(trainingArchive(fixture.events))),
+    });
+    await p.getByRole("button", { name: /确认导入新增/ }).click();
+    await p.getByText("训练档案已恢复。", { exact: true }).waitFor();
+    const nav = p.getByRole("navigation", { name: "移动导航" });
+    const open = p.getByRole("button", { name: "一键生成下周升级课表", exact: true });
+    const dialog = p.getByRole("dialog", { name: "下周升级课表预览" });
+    const list = dialog.getByRole("list", { name: "下周训练日" });
+    const confirm = dialog.getByRole("button", { name: "确认应用到下周课表" });
+    await nav.getByRole("button", { name: "计划", exact: true }).click();
+    await open.click();
+    await dialog.waitFor();
+    await p.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal((await getState(p)).plan.lastUpgrade, undefined, "关闭预览不应写入课表");
+    await nav.getByRole("button", { name: "画像", exact: true }).click();
+    await open.click();
+    const original = await list.innerText();
+    const dates = await list.locator("time").evaluateAll((nodes) => nodes.map((node) => node.dateTime));
+    assert.deepEqual(dates, ["2026-11-30", "2026-12-03"]);
+    assert.match(original, /→/);
+    await dialog.getByRole("radio", { name: "改用减载恢复周（Deload）" }).check();
+    assert.notEqual(await list.innerText(), original);
+    assert.doesNotMatch(await list.innerText(), /→/);
+    await dialog.getByRole("radio", { name: "按推荐升级" }).check();
+    assert.equal(await list.innerText(), original);
+    assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    await confirm.click();
+    await dialog.waitFor({ state: "hidden" });
+    await p.getByText(/已更新.+共 2 个训练日/).waitFor();
+    await expectState(p, (s) => s.plan.lastUpgrade?.strategy === "weakness-fill");
+    const saved = await getState(p);
+    assert.deepEqual(saved.sessions, fixture.state.sessions);
+    assert.equal(saved.planHistory.length, fixture.state.planHistory.length + 1);
+    const days = saved.plan.days.filter((day) => dates.includes(day.date));
+    assert.equal(days.length, 2);
+    function firstLesson() {
+      return p.locator("article.plan-date").filter({ has: p.locator('time[datetime="' + dates[0] + '"]') });
+    }
+    const chain = days[0].blocks.map((b) => b.title).join(" → ");
+    await firstLesson().getByText(chain, { exact: true }).waitFor();
+    await p.reload({ waitUntil: "networkidle" });
+    await firstLesson().getByText(chain, { exact: true }).waitFor();
+    assert.deepEqual((await getState(p)).plan, saved.plan);
+    await nav.getByRole("button", { name: "今日", exact: true }).click();
+    await p.getByRole("button", { name: /下周已排 2 天/ }).waitFor();
+    await p.clock.setFixedTime(now(dates[0]));
+    await p.goto(root + "/#today");
+    await p.reload({ waitUntil: "networkidle" });
+    await p.getByText(chain, { exact: true }).waitFor();
+    const box = await begin(p);
+    await box.getByRole("region", { name: "本课动作队列" }).waitFor();
+    assert.deepEqual((await getState(p)).sessions.at(-1).blocks, days[0].blocks);
+    assert.deepEqual(errors, []);
+    console.log("通过 · 320px 双入口预览下周、切换减载和推荐、确认扩展课表、刷新持久化及到期从今日开练。");
   } finally {
     await ctx.close();
   }
@@ -789,6 +860,7 @@ try {
     await verifyHardSet(browser);
   }
   if (!process.argv[2] || ["all", "queue"].includes(process.argv[2])) await verifyBlockQueue(browser);
+  if (!process.argv[2] || ["all", "upgrade"].includes(process.argv[2])) await verifyWeekUpgrade(browser);
 } finally {
   await browser?.close();
   await server.close();

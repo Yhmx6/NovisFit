@@ -2,6 +2,9 @@
 import { activeSessionBlock, adjustmentReasons, comfortableSet, currentBlockSets, currentStationSets, hasMixedStationSets, mainExercise, matchesActivity, needsReturnCheck, plannedNextStep, sameStationSetup } from "./sessionRules.ts";
 import { buildMultiExerciseBlocks, nextPendingBlockIndex, reorderSessionBlocks, totalBlockMinutes } from "./multiExercise.ts";
 import { dayBlockPlanningContext } from "./dayBlockPlan.ts";
+import { buildNextWeekUpgrade, type UpgradeStrategy } from "./weekUpgrade.ts";
+import { stableValue } from "./stableValue.ts";
+import { summarize } from "./trainingScheme.ts";
 import { exerciseSessions, type ExerciseSession } from "./blockEvidence.ts";
 import { prepareNextSet } from "./setPreparation.ts";
 import type { SetStability } from "./setTuning.ts";
@@ -199,6 +202,16 @@ export type CoachCommand =
     }
   | { type: "start"; sessionId: string; day: string; expectedPlanId?: string; healthReconfirmed?: true }
   | { type: "updateDayBlocks"; planId: string; day: string; exerciseIds: ActivityId[]; expectedRevision?: string }
+  | {
+      type: "applyNextWeekUpgrade";
+      planId: string;
+      expectedPlanId: string;
+      expectedRevision: string;
+      targetWeekStart: string;
+      strategy: UpgradeStrategy;
+      days: PlannedDay[];
+      preferDeload?: boolean;
+    }
   | { type: "selectSessionBlock"; sessionId: string; blockId: string; reason: "occupied" | "manual"; expectedRevision: string }
   | { type: "completeSessionBlock" | "skipSessionBlock"; sessionId: string; blockId: string; expectedRevision: string }
   | { type: "confirmExerciseStation"; sessionId: string; station: Station; confirmed: true; expectedRevision: string; switching?: true }
@@ -930,6 +943,51 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
       next.plan=resolvePendingPlanSlots(plan,c.draft,event.localDay,event.id,c.saveOnly??false,c.date);
       return next;
     }
+    case "applyNextWeekUpgrade": {
+      const plan = state.plan;
+      check(plan && plan.id === c.planId && plan.id === c.expectedPlanId,
+        "当前周期已变化，请重新预览下周课表。");
+      check(Array.isArray(c.days) && c.days.length > 0 && c.days.length <= 7 &&
+        (c.preferDeload === undefined || typeof c.preferDeload === "boolean"),
+        "请重新预览完整的下周课表。");
+      const last = plan.lastUpgrade;
+      const saved = last ? plan.days.filter((d) => last.dates.includes(d.date)) : [];
+      const sameSchedule = last && last.targetWeekStart === c.targetWeekStart &&
+        last.strategy === c.strategy &&
+        stableValue(saved.map(({ upgradeStrategy, blocksRevision, ...day }) => day)) === stableValue(c.days);
+      // 同一预览重试只确认原结果，后续的人工调整仍需重新预览。
+      if (sameSchedule && last.sourceRevision === c.expectedRevision &&
+          saved.every((d) => d.blocksRevision === last.revision)) return next;
+      check(c.expectedRevision === (state.seen.at(-1) ?? plan.id),
+        "预览后训练记录或计划已更新，请重新预览再确认。");
+      const proposal = buildNextWeekUpgrade(state, event.localDay, {
+        preferDeload: c.preferDeload ?? c.strategy === "deload",
+      });
+      check(proposal.canApply, proposal.holdReason ?? "当前暂缓更新下周课表。");
+      check(proposal.targetWeekStart === c.targetWeekStart && proposal.strategy === c.strategy &&
+        stableValue(proposal.days) === stableValue(c.days), "预览已变化，请重新核对下周的日期和课程。");
+      if (sameSchedule) return next;
+      const dates = new Set(proposal.days.map((d) => d.date));
+      const days = [
+        ...plan.days.filter((d) => !dates.has(d.originalDate)),
+        ...proposal.days.map((d) => ({ ...d, blocksRevision: event.id, upgradeStrategy: proposal.strategy })),
+      ].sort((a, b) => a.date.localeCompare(b.date));
+      const pendingSlots = (plan.pendingSlots ?? []).filter((s) => !dates.has(s.date));
+      const endDate = plan.endDate < proposal.targetWeekEnd ? proposal.targetWeekEnd : plan.endDate;
+      const elapsedDays = (Date.parse(endDate) - Date.parse(plan.startDate)) / 86400000;
+      next.planHistory = [...(state.planHistory ?? []), plan];
+      next.plan = {
+        ...plan, days, endDate, pendingSlots, siteRevision: event.id,
+        weeks: Math.max(plan.weeks, Math.floor(elapsedDays / 7) + 1),
+        summary: summarize({ ...plan.input, planMode: "cycle" }, days.length, pendingSlots),
+        lastUpgrade: {
+          sourceRevision: c.expectedRevision, revision: event.id, appliedAt: event.at,
+          targetWeekStart: proposal.targetWeekStart, targetWeekEnd: proposal.targetWeekEnd,
+          strategy: proposal.strategy, strategyLabel: proposal.strategyLabel, dates: [...dates],
+        },
+      };
+      return next;
+    }
     case "updateDayBlocks": {
       const plan = state.plan;
       check(plan && plan.id === c.planId && validDay(c.day), "请重新核对要编排的计划课。");
@@ -1246,7 +1304,7 @@ export function applyEvent(state: CoachState, event: CoachEvent): CoachState {
           id: c.sessionId,
           day: c.day,
           status: "active",
-          ...(blocks || Number(state.plan?.rulesVersion) >= 3 ? {executionVersion:3 as const, ...(Number(state.plan?.rulesVersion)===4 ? {planRulesVersion:4 as const}:{}), ...(returnCheck ? {returnedAfterHealthCheck:true as const}: {})} : {}),
+          ...(blocks || lesson?.upgradeStrategy || Number(state.plan?.rulesVersion) >= 3 ? {executionVersion:3 as const, ...(Number(state.plan?.rulesVersion)===4 ? {planRulesVersion:4 as const}:{}), ...(returnCheck ? {returnedAfterHealthCheck:true as const}: {})} : {}),
           station: null,
           sets: [],
           recovery: null,

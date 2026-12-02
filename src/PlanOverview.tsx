@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { dayPlan, effectivePlannedDay, type CoachState } from "./coach";
 import { activities, equipmentCatalog, timedActivityLabel } from "./knowledge";
@@ -12,6 +12,7 @@ import {
   phases,
   shortDate,
   statusNames,
+  timeSlotLabels,
   weekdays,
 } from "./common";
 import {
@@ -31,6 +32,8 @@ export interface PlanOverviewProps {
   state?: CoachState;
   onConfirmEquipment?: (date: string) => void;
   onSaveBlocks?: SaveDayBlocks;
+  showUpgrade?: boolean;
+  onReturnToCycle?: () => void;
 }
 
 function dateLabel(date: string) {
@@ -41,13 +44,6 @@ function itemDose(item: PlanItem) {
   if (!item.reps) return item.minutes + " 分钟";
   return item.sets + " 组 × " + item.reps.join("–") + " 次";
 }
-
-const timeSlots = {
-  morning: "上午",
-  afternoon: "下午",
-  evening: "晚上",
-  flexible: "时段灵活",
-};
 
 function PlanDate({
   date,
@@ -74,6 +70,7 @@ function PlanDate({
   const blockList = session?.blocks ?? lesson?.blocks;
   const blocks = blockList && blockList.length >= 2 ? blockList : undefined;
   const visibleItems = lesson && (!paused || !!session);
+  const upgraded = lesson?.upgradeStrategy;
   const minutes = Math.min(
     blocks ? totalBlockMinutes(blocks) : (lesson?.minutes ?? 0),
     session?.budgetMinutes ?? adjustment?.minutes ?? Infinity,
@@ -121,7 +118,7 @@ function PlanDate({
             <time dateTime={date}>{dateLabel(date)}</time>
             {today === date && " · 今天"}
           </p>
-          <h4>{blocks ? "多动作串行课" : (lesson?.title ?? "课程已调整")}</h4>
+          <h4>{blocks && !upgraded ? "多动作串行课" : (lesson?.title ?? "课程已调整")}</h4>
         </div>
         <span>
           {session && statusNames[session.status] + " · "}
@@ -228,8 +225,10 @@ export function PlanOverview({
   state,
   onConfirmEquipment,
   onSaveBlocks,
+  showUpgrade,
+  onReturnToCycle,
 }: PlanOverviewProps) {
-  const single = plan.rulesVersion >= 3 && plan.input.planMode === "single";
+  const single = !plan.lastUpgrade && plan.rulesVersion >= 3 && plan.input.planMode === "single";
   const weeks = Array.from({ length: plan.weeks }, (_, i) => i + 1);
   const current = today
     ? (weeks.find((week) => today <= nextDay(plan.startDate, week * 7 - 1)) ??
@@ -240,8 +239,13 @@ export function PlanOverview({
     week: number;
   } | null>(null);
   const week = selection?.planId === plan.id ? selection.week : current;
-  const start = nextDay(plan.startDate, (week - 1) * 7);
-  const end = single ? start : nextDay(start, 6);
+  const appliedWeek = showUpgrade ? plan.lastUpgrade : undefined;
+  const start = appliedWeek?.targetWeekStart ?? nextDay(plan.startDate, (week - 1) * 7);
+  const end = appliedWeek?.targetWeekEnd ?? (single ? start : nextDay(start, 6));
+  const weekHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (appliedWeek) weekHeading.current?.focus();
+  }, [appliedWeek?.revision]);
   const dates = new Set(plan.days.map((day) => day.date));
   for (const change of state?.changes ?? []) {
     if (change.planId === plan.id && change.toDay && dates.has(change.day))
@@ -377,11 +381,11 @@ export function PlanOverview({
         <div>
           <dt>可用时间</dt>
           <dd>
-            {timeSlots[plan.input.timeSlot]} · 每次最多 {plan.minutes} 分钟
+            {timeSlotLabels[plan.input.timeSlot]} · 每次最多 {plan.minutes} 分钟
           </dd>
         </div>
         <div>
-          <dt>{courseMix.sequential ? "课程涉及的场地与器材" : "已核对的场地与器材"}</dt>
+          <dt>{courseMix.sequential || plan.lastUpgrade ? "课程涉及的场地与器材" : "已核对的场地与器材"}</dt>
           <dd>{equipment}</dd>
         </div>
         {plan.rulesVersion >= 3 && (
@@ -394,14 +398,20 @@ export function PlanOverview({
       <p className="plan-cycle-note">{summary}</p>
       <div className="plan-week-heading">
         <div>
-          <h3>{single ? "本次体验" : "第 " + week + " 周"}</h3>
+          <h3 ref={weekHeading} tabIndex={appliedWeek ? -1 : undefined}>
+            {appliedWeek ? appliedWeek.strategyLabel : single ? "本次体验" : "第 " + week + " 周"}
+          </h3>
           {!single && (
             <p>
               {shortDate(start)}至{shortDate(end)}
             </p>
           )}
         </div>
-        {weeks.length > 1 && (
+        {appliedWeek ? (
+          <button type="button" className="linkbtn week-upgrade-link" onClick={onReturnToCycle}>
+            返回周期视图 <ChevronRight size={16} aria-hidden="true" />
+          </button>
+        ) : weeks.length > 1 && (
           <div className="plan-week-controls" aria-label="选择计划周">
             <button
               type="button"
@@ -440,7 +450,7 @@ export function PlanOverview({
       ) : (
         <p className="plan-day-note">这周没有安排训练。</p>
       )}
-      {extra.length > 0 && (
+      {!appliedWeek && extra.length > 0 && (
         <div className="plan-extra">
           <h3>改到周期外的课程</h3>
           {extra.map(showDate)}
